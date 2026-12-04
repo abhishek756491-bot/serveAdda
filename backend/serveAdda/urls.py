@@ -1,15 +1,19 @@
-from django.urls import path
-from .views import *
-from rest_framework_simplejwt.views import (
-    TokenObtainPairView,
-    TokenRefreshView,
-)
+from django.urls import path, include
+from rest_framework.routers import DefaultRouter
+from .views import RegisterView, CategoryViewSet, ServiceViewSet
+from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
+
+# ViewSets ke liye Router initialize karein
+router = DefaultRouter()
+router.register(r'categories', CategoryViewSet, basename='category')
+router.register(r'services', ServiceViewSet, basename='service')
 
 urlpatterns = [
-    # Registration Route
+    # Auth Routes
     path('auth/register/', RegisterView.as_view(), name='register'),
-    
-    # Login & Token Routes (JWT)
     path('auth/login/', TokenObtainPairView.as_view(), name='login'),
     path('auth/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
+    
+    # API Routes (CRUD for Categories & Services)
+    path('', include(router.urls)),
 ]

@@ -1,6 +1,9 @@
 from rest_framework import serializers
 from django.contrib.auth import get_user_model
-from .models import Tenant
+from rest_framework import viewsets
+from rest_framework.permissions import IsAuthenticated
+from .models import *
+
 
 User = get_user_model()
 
@@ -32,3 +35,16 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
             tenant=tenant
         )
         return user
+
+class CategorySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Category
+        fields = '__all__'
+        read_only_fields = ('tenant',) # Ye backend se automatically assign hoga
+
+class ServiceSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Service
+        fields = '__all__'
+        read_only_fields = ('tenant',)
+    
