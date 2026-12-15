@@ -1,12 +1,17 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
-from .views import RegisterView, CategoryViewSet, ServiceViewSet
+from .views import *
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 # ViewSets ke liye Router initialize karein
 router = DefaultRouter()
 router.register(r'categories', CategoryViewSet, basename='category')
 router.register(r'services', ServiceViewSet, basename='service')
+router.register(r'slots', ServiceSlotViewSet, basename='slot')
+router.register(r'bookings', BookingViewSet, basename='booking')
+router.register(r'payments', PaymentViewSet, basename='payment')
+router.register(r'reviews', ReviewViewSet, basename='review')
+
 
 urlpatterns = [
     # Auth Routes
@@ -16,4 +21,6 @@ urlpatterns = [
     
     # API Routes (CRUD for Categories & Services)
     path('', include(router.urls)),
+    
 ]
+

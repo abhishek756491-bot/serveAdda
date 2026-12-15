@@ -92,3 +92,75 @@ class Service(models.Model):
 
     def __str__(self):
         return self.title
+
+class ServiceSlot(models.Model):
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE)
+    slot_date = models.DateField()
+    start_time = models.TimeField()
+    end_time = models.TimeField()
+    is_booked = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ('tenant', 'slot_date', 'start_time')
+
+    def __str__(self):
+        return f"{self.tenant.agency_name} | {self.slot_date} ({self.start_time} - {self.end_time})"
+    
+
+class Booking(models.Model):
+    STATUS_CHOICES = (
+        ('PENDING', 'Pending'),
+        ('CONFIRMED', 'Confirmed'),
+        ('IN_PROGRESS', 'In Progress'),
+        ('COMPLETED', 'Completed'),
+        ('CANCELLED', 'Cancelled'),
+    )
+
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE)
+    customer = models.ForeignKey(User, on_delete=models.CASCADE, related_name='bookings')
+    service = models.ForeignKey(Service, on_delete=models.CASCADE)
+    slot = models.ForeignKey(ServiceSlot, on_delete=models.CASCADE)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='PENDING')
+    total_amount = models.DecimalField(max_digits=10, decimal_places=2)
+    address = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Booking #{self.id} - {self.service.title} ({self.status})"
+    
+class Payment(models.Model):
+    PAYMENT_METHODS = (
+        ('UPI', 'UPI'),
+        ('CARD', 'Card'),
+        ('CASH', 'Cash'),
+    )
+    PAYMENT_STATUS = (
+        ('PENDING', 'Pending'),
+        ('SUCCESS', 'Success'),
+        ('FAILED', 'Failed'),
+    )
+
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE)
+    booking = models.OneToOneField(Booking, on_delete=models.CASCADE, related_name='payment')
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    payment_method = models.CharField(max_length=20, choices=PAYMENT_METHODS, default='UPI')
+    transaction_id = models.CharField(max_length=100, unique=True)
+    status = models.CharField(max_length=20, choices=PAYMENT_STATUS, default='SUCCESS')
+    paid_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"Payment #{self.transaction_id} - {self.status}"
+
+
+class Review(models.Model):
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE)
+    booking = models.OneToOneField(Booking, on_delete=models.CASCADE, related_name='review')
+    customer = models.ForeignKey(User, on_delete=models.CASCADE)
+    rating = models.IntegerField()  # 1 se 5
+    comment = models.TextField(blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"Review ({self.rating}/5) - Booking #{self.booking.id}"

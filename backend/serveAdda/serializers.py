@@ -48,3 +48,34 @@ class ServiceSerializer(serializers.ModelSerializer):
         fields = '__all__'
         read_only_fields = ('tenant',)
     
+from .models import Category, Service, ServiceSlot
+
+class ServiceSlotSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ServiceSlot
+        fields = '__all__'
+        read_only_fields = ('tenant', 'is_booked')
+
+class BookingSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Booking
+        fields = '__all__'
+        read_only_fields = ('tenant', 'customer', 'status', 'total_amount')
+    
+class PaymentSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Payment
+        fields = '__all__'
+        read_only_fields = ('tenant', 'amount', 'status')
+
+
+class ReviewSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Review
+        fields = '__all__'
+        read_only_fields = ('tenant', 'customer')
+
+    def validate_rating(self, value):
+        if value < 1 or value > 5:
+            raise serializers.ValidationError("Rating must be between 1 and 5.")
+        return value
