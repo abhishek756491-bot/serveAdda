@@ -89,9 +89,15 @@ DATABASES = {
     }
 }
 
+from corsheaders.defaults import default_headers
 
 CORS_ALLOWED_ORIGINS = [
-    "http://localhost:5173"
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+]
+
+CORS_ALLOW_HEADERS = list(default_headers) + [
+    "x-tenant-id",
 ]
 
 
@@ -154,6 +160,13 @@ MAILERS = {
 
 AUTH_USER_MODEL = 'serveAdda.User'
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+from datetime import timedelta
+
+SIMPLE_JWT = {
+    'ACCESS_TOKEN_LIFETIME': timedelta(days=1),
+    'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
+}
 
 #abhi123@gmail.com,abhishek
 #123456

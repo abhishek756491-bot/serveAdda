@@ -11,14 +11,16 @@ router.register(r'slots', ServiceSlotViewSet, basename='slot')
 router.register(r'bookings', BookingViewSet, basename='booking')
 router.register(r'payments', PaymentViewSet, basename='payment')
 router.register(r'reviews', ReviewViewSet, basename='review')
+router.register(r'tenants', TenantViewSet, basename='tenant')
+router.register(r'plans', SubscriptionPlanViewSet, basename='plan')
 
 
 urlpatterns = [
     # Auth Routes
     path('auth/register/', RegisterView.as_view(), name='register'),
-    path('auth/login/', TokenObtainPairView.as_view(), name='login'),
+    # path('auth/login/', TokenObtainPairView.as_view(), name='login'),
     path('auth/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
-    
+    path('auth/login/', CustomLoginView.as_view(), name='login'),
     # API Routes (CRUD for Categories & Services)
     path('', include(router.urls)),
     
