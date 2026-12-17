@@ -6,6 +6,7 @@ import CustomerDashboard from './pages/CustomerDashboard';
 import HostDashboard from './pages/HostDashboard';
 import AdminDashboard from './pages/AdminDashboard';
 import Home from './pages/Home';
+import Register from './pages/Register';
 
 const TempDashboard = ({ title }) => {
   const { user, logout } = useAuth();
@@ -34,6 +35,8 @@ function App() {
               </ProtectedRoute>
             }
           />
+
+          <Route path="/register" element={<Register/>} />
           <Route
             path="/host"
             element={

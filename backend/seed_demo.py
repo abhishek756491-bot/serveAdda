@@ -1,0 +1,145 @@
+import os
+import django
+from datetime import date, datetime, time, timedelta
+from django.utils import timezone
+from django.utils.text import slugify
+
+os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'backend.settings')
+django.setup()
+
+from django.apps import apps
+
+app_models = {m.__name__.lower(): m for m in apps.get_app_config('serveAdda').get_models()}
+
+def find_model(*keywords):
+    for name, model in app_models.items():
+        if any(k in name for k in keywords):
+            return model
+    return None
+
+Tenant = find_model('tenant')
+Category = find_model('category')
+Service = find_model('service')
+Slot = find_model('slot')
+
+def valid_fields(model):
+    return {f.name: f for f in model._meta.fields}
+
+def build_kwargs(model, data):
+    fields = valid_fields(model)
+    out = {}
+    for k, v in data.items():
+        if k in fields and v is not None:
+            out[k] = v
+    return out
+
+# 1. Tenant fetch / create
+tenant = None
+if Tenant:
+    t_fields = valid_fields(Tenant)
+    tenant = Tenant.objects.filter(slug='cleanpro').first() if 'slug' in t_fields else Tenant.objects.first()
+    if not tenant:
+        tenant = Tenant.objects.first()
+
+# 2. 6 Categories + 12 Real Services
+CATALOG = {
+    'AC & Appliance': [
+        ('Split AC Master Foam-Jet Servicing', 599, 60, 'Indoor unit deep jet wash • Outdoor condenser clean • Gas pressure check'),
+        ('AC Gas Refill & Cooling Check', 1899, 90, 'Full refrigerant top-up • Leakage detection • 30-day cooling warranty'),
+    ],
+    'Home Cleaning': [
+        ('Full Home Deep Bathroom & Kitchen Cleaning', 1499, 120, 'Stain & hard-water scaling removal • Floor scrubbing • Eco-safe chemicals'),
+        ('Sofa & Carpet Dry Vacuum Shampooing', 699, 60, 'Deep dust extraction • Fabric-safe foam wash • Quick dry finish'),
+    ],
+    'Electricians': [
+        ('Complete Switchboard & MCB Wiring Inspection', 299, 45, 'Fault finding & short-circuit fix • Load balancing • Certified electrician'),
+        ('Ceiling Fan & Inverter Installation', 399, 45, 'Safe mounting • Wiring check • Post-install testing'),
+    ],
+    'Plumbers': [
+        ('Tap, Mixer & Washbasin Leakage Repair', 249, 45, 'Washer & cartridge replacement • Pressure check • Zero-leak guarantee'),
+        ('Overhead Water Tank Mechanized Cleaning', 899, 90, 'Sludge removal • High-pressure jet wash • Anti-bacterial sanitization'),
+    ],
+    'Carpentry': [
+        ('Door Lock, Hinge & Drawer Channel Repair', 349, 45, 'Smooth alignment • Precision fitting • All hardware types supported'),
+        ('Furniture Assembly & Wardrobe Repair', 549, 75, 'Bed, table & modular wardrobe repair by experienced carpenters'),
+    ],
+    'Pest Control': [
+        ('Complete Kitchen Cockroach & Ant Control', 799, 60, 'Odorless gel & herbal spray • Safe for kids & pets • 90-day protection'),
+        ('Full Home Termite & Bedbug Treatment', 1699, 120, 'Deep corner barrier treatment • Certified eco-safe chemicals'),
+    ],
+}
+
+created_services = []
+
+for cat_name, srv_list in CATALOG.items():
+    cat_fields = valid_fields(Category)
+    name_key = 'name' if 'name' in cat_fields else 'title'
+    lookup = {name_key: cat_name}
+    if 'tenant' in cat_fields and tenant:
+        lookup['tenant'] = tenant
+
+    defaults = build_kwargs(Category, {
+        'slug': slugify(cat_name),
+        'description': f'Verified {cat_name} experts at your doorstep',
+        'is_active': True,
+    })
+    cat_obj, _ = Category.objects.get_or_create(**lookup, defaults=defaults)
+
+    srv_fields = valid_fields(Service)
+    srv_name_key = 'name' if 'name' in srv_fields else 'title'
+
+    for title, price, duration, desc in srv_list:
+        s_lookup = {srv_name_key: title}
+        if 'tenant' in srv_fields and tenant:
+            s_lookup['tenant'] = tenant
+
+        s_defaults = build_kwargs(Service, {
+            'category': cat_obj,
+            'price': price,
+            'base_price': price,
+            'duration': duration,
+            'duration_minutes': duration,
+            'description': desc,
+            'slug': slugify(title),
+            'is_active': True,
+        })
+        srv_obj, _ = Service.objects.get_or_create(**s_lookup, defaults=s_defaults)
+        created_services.append(srv_obj)
+
+# 3. Next 5 Days Live Slots
+slots_created = 0
+if Slot:
+    sl_fields = valid_fields(Slot)
+    start_field = sl_fields.get('start_time')
+    is_dt = start_field and start_field.get_internal_type() == 'DateTimeField'
+
+    slot_hours = [(9, 10), (11, 12), (14, 15), (16, 17)]
+    today = date.today()
+
+    # Create general slots (or attach to each service if service FK is required)
+    service_required = 'service' in sl_fields and not sl_fields['service'].null
+    target_services = created_services if service_required else [None]
+
+    for srv_obj in target_services:
+        for d_offset in range(5):
+            d = today + timedelta(days=d_offset)
+            for sh, eh in slot_hours:
+                st_val = timezone.make_aware(datetime.combine(d, time(sh, 0))) if is_dt else time(sh, 0)
+                et_val = timezone.make_aware(datetime.combine(d, time(eh, 0))) if is_dt else time(eh, 0)
+
+                sl_lookup = build_kwargs(Slot, {
+                    'tenant': tenant,
+                    'service': srv_obj,
+                    'date': d,
+                    'start_time': st_val,
+                })
+                sl_defaults = build_kwargs(Slot, {
+                    'end_time': et_val,
+                    'is_booked': False,
+                    'is_available': True,
+                })
+                _, created = Slot.objects.get_or_create(**sl_lookup, defaults=sl_defaults)
+                if created:
+                    slots_created += 1
+
+print(f"DONE! Categories: {Category.objects.count()} | Services: {Service.objects.count()} | New Slots: {slots_created}")

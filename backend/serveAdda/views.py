@@ -186,6 +186,41 @@ class BookingViewSet(viewsets.ModelViewSet):
                 booking.slot.save()
 
         return Response(BookingSerializer(booking).data, status=status.HTTP_200_OK)
+    def partial_update(self, request, *args, **kwargs):
+        instance = self.get_object()
+        updated_fields = []
+
+        new_status = request.data.get('status')
+        if new_status:
+            field = instance._meta.get_field('status')
+            valid_choice = None
+            if field.choices:
+                for val, _ in field.choices:
+                    if str(val).lower().replace('-', '_') == str(new_status).lower().replace('-', '_'):
+                        valid_choice = val
+                        break
+            else:
+                valid_choice = new_status
+
+            if valid_choice:
+                instance.status = valid_choice
+                updated_fields.append('status')
+
+        model_field_names = {f.name for f in instance._meta.fields}
+        if 'is_paid' in model_field_names and 'is_paid' in request.data:
+            instance.is_paid = bool(request.data.get('is_paid'))
+            updated_fields.append('is_paid')
+
+        if 'payment_status' in model_field_names and request.data.get('payment_status'):
+            instance.payment_status = request.data.get('payment_status')
+            updated_fields.append('payment_status')
+
+        if updated_fields:
+            instance.save(update_fields=updated_fields)
+            serializer = self.get_serializer(instance)
+            return Response(serializer.data)
+
+        return super().partial_update(request, *args, **kwargs)
     
 class PaymentViewSet(viewsets.ModelViewSet):
     serializer_class = PaymentSerializer
@@ -281,3 +316,151 @@ class TenantViewSet(viewsets.ModelViewSet):
     queryset = Tenant.objects.all()
     serializer_class = TenantSerializer
     permission_classes = [permissions.IsAuthenticated]
+
+
+# registeration
+from django.apps import apps
+from django.utils.text import slugify
+from rest_framework import status
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
+
+def _get_model(keyword):
+    for m in apps.get_app_config('serveAdda').get_models():
+        if keyword in m.__name__.lower():
+            return m
+    return None
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def register_customer(request):
+    UserModel = _get_model('user')
+    TenantModel = _get_model('tenant')
+
+    email = (request.data.get('email') or '').strip().lower()
+    password = request.data.get('password') or ''
+    full_name = (request.data.get('full_name') or '').strip()
+    phone = (request.data.get('phone') or '').strip()
+    tenant_slug = (request.data.get('tenant_slug') or 'cleanpro').strip().lower()
+
+    if not email or not password:
+        return Response({'detail': 'Email aur password dono zaroori hain.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    if UserModel.objects.filter(email=email).exists():
+        return Response({'detail': 'Yeh email pehle se registered hai. Direct login karein.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    user_fields = {f.name for f in UserModel._meta.fields}
+    kwargs = {'email': email, 'is_active': True}
+
+    if 'username' in user_fields:
+        base_uname = slugify(full_name) or email.split('@')[0]
+        uname = base_uname
+        counter = 1
+        while UserModel.objects.filter(username=uname).exists():
+            uname = f"{base_uname}{counter}"
+            counter += 1
+        kwargs['username'] = uname
+
+    if 'role' in user_fields:
+        kwargs['role'] = 'CUSTOMER'
+    if 'first_name' in user_fields and full_name:
+        kwargs['first_name'] = full_name.split()[0]
+    if 'last_name' in user_fields and len(full_name.split()) > 1:
+        kwargs['last_name'] = ' '.join(full_name.split()[1:])
+    if 'phone' in user_fields and phone:
+        kwargs['phone'] = phone
+    if 'tenant' in user_fields and TenantModel:
+        tenant = TenantModel.objects.filter(slug=tenant_slug).first() or TenantModel.objects.first()
+        if tenant:
+            kwargs['tenant'] = tenant
+
+    user = UserModel(**kwargs)
+    user.set_password(password)
+    user.save()
+
+    return Response(
+        {'message': 'Customer account ban gaya! Ab login karein.', 'email': email, 'role': 'CUSTOMER'},
+        status=status.HTTP_201_CREATED,
+    )
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def register_host(request):
+    UserModel = _get_model('user')
+    TenantModel = _get_model('tenant')
+
+    agency_name = (request.data.get('agency_name') or '').strip()
+    tenant_slug = slugify(request.data.get('tenant_slug') or agency_name)
+    city = (request.data.get('city') or 'Muzaffarpur, Bihar').strip()
+    owner_name = (request.data.get('owner_name') or agency_name).strip()
+    email = (request.data.get('email') or '').strip().lower()
+    password = request.data.get('password') or ''
+    phone = (request.data.get('phone') or '').strip()
+    plan = (request.data.get('plan') or 'PRO').strip()
+
+    if not agency_name or not tenant_slug or not email or not password:
+        return Response({'detail': 'Agency name, slug, email aur password sab zaroori hain.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    if UserModel.objects.filter(email=email).exists():
+        return Response({'detail': 'Yeh email pehle se registered hai.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    tenant = None
+    if TenantModel:
+        t_fields = {f.name for f in TenantModel._meta.fields}
+        if 'slug' in t_fields and TenantModel.objects.filter(slug=tenant_slug).exists():
+            return Response({'detail': f'Tenant slug "{tenant_slug}" pehle se taken hai. Koi aur slug chunein.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        t_kwargs = {}
+        if 'name' in t_fields:
+            t_kwargs['name'] = agency_name
+        elif 'business_name' in t_fields:
+            t_kwargs['business_name'] = agency_name
+        if 'slug' in t_fields:
+            t_kwargs['slug'] = tenant_slug
+        if 'city' in t_fields:
+            t_kwargs['city'] = city
+        if 'subscription_plan' in t_fields:
+            t_kwargs['subscription_plan'] = plan
+        if 'status' in t_fields:
+            t_kwargs['status'] = 'PENDING'
+        if 'is_active' in t_fields:
+            t_kwargs['is_active'] = True
+
+        tenant = TenantModel.objects.create(**t_kwargs)
+
+    user_fields = {f.name for f in UserModel._meta.fields}
+    u_kwargs = {'email': email, 'is_active': True}
+
+    if 'username' in user_fields:
+        base_uname = slugify(owner_name) or email.split('@')[0]
+        uname = base_uname
+        counter = 1
+        while UserModel.objects.filter(username=uname).exists():
+            uname = f"{base_uname}{counter}"
+            counter += 1
+        u_kwargs['username'] = uname
+
+    if 'role' in user_fields:
+        u_kwargs['role'] = 'HOST'
+    if 'first_name' in user_fields and owner_name:
+        u_kwargs['first_name'] = owner_name.split()[0]
+    if 'phone' in user_fields and phone:
+        u_kwargs['phone'] = phone
+    if 'tenant' in user_fields and tenant:
+        u_kwargs['tenant'] = tenant
+
+    user = UserModel(**u_kwargs)
+    user.set_password(password)
+    user.save()
+
+    return Response(
+        {
+            'message': f'Agency "{agency_name}" register ho gayi! Ab slug "{tenant_slug}" aur email se login karein.',
+            'tenant_slug': tenant_slug,
+            'email': email,
+            'role': 'HOST',
+        },
+        status=status.HTTP_201_CREATED,
+    )
