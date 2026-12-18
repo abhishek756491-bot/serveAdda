@@ -54,7 +54,7 @@ class ServiceSlotSerializer(serializers.ModelSerializer):
     class Meta:
         model = ServiceSlot
         fields = '__all__'
-        read_only_fields = ('tenant', 'is_booked')
+        read_only_fields = ('tenant',)
 
 class BookingSerializer(serializers.ModelSerializer):
     class Meta:

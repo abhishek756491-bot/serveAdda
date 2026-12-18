@@ -164,3 +164,93 @@ class Review(models.Model):
 
     def __str__(self):
         return f"Review ({self.rating}/5) - Booking #{self.booking.id}"
+
+class ServiceReview(models.Model):
+    booking_id = models.IntegerField(unique=True)
+    tenant_slug = models.CharField(max_length=100, default='cleanpro')
+    service_name = models.CharField(max_length=200)
+    customer_name = models.CharField(max_length=150, default='Verified Customer')
+    customer_email = models.EmailField(blank=True, default='')
+    rating = models.PositiveSmallIntegerField(default=5)
+    comment = models.TextField(blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"BK-{self.booking_id} ({self.rating}★)"
+
+from django.conf import settings
+
+
+class TenantSubscription(models.Model):
+    STATUS_CHOICES = [
+        ('TRIAL', 'Trial'),
+        ('ACTIVE', 'Active'),
+        ('EXPIRED', 'Expired'),
+    ]
+    tenant = models.OneToOneField(Tenant, on_delete=models.CASCADE, related_name='subscription')
+    plan = models.ForeignKey(SubscriptionPlan, on_delete=models.RESTRICT)
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default='TRIAL')
+    started_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    auto_renew = models.BooleanField(default=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.tenant.agency_name} - {self.status}"
+
+
+class SubscriptionInvoice(models.Model):
+    STATUS_CHOICES = [
+        ('CREATED', 'Created'),
+        ('PAID', 'Paid'),
+        ('FAILED', 'Failed'),
+    ]
+    invoice_number = models.CharField(max_length=40, unique=True)
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name='subscription_invoices')
+    plan_code = models.CharField(max_length=20)
+    plan_name = models.CharField(max_length=80)
+    base_amount = models.DecimalField(max_digits=10, decimal_places=2)
+    gst_amount = models.DecimalField(max_digits=10, decimal_places=2)
+    total_amount = models.DecimalField(max_digits=10, decimal_places=2)
+    payment_method = models.CharField(max_length=30, default='RAZORPAY')
+    razorpay_order_id = models.CharField(max_length=120, blank=True, default='')
+    razorpay_payment_id = models.CharField(max_length=120, blank=True, default='')
+    razorpay_signature = models.CharField(max_length=255, blank=True, default='')
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default='CREATED')
+    period_start = models.DateTimeField(null=True, blank=True)
+    period_end = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"{self.invoice_number} ({self.status})"
+
+
+class PasswordResetOTP(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='reset_otps')
+    otp_hash = models.CharField(max_length=128)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    is_used = models.BooleanField(default=False)
+    expires_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+
+class BookingLocation(models.Model):
+    booking = models.OneToOneField(Booking, on_delete=models.CASCADE, related_name='live_location')
+    customer_lat = models.FloatField(null=True, blank=True)
+    customer_lng = models.FloatField(null=True, blank=True)
+    tech_lat = models.FloatField(null=True, blank=True)
+    tech_lng = models.FloatField(null=True, blank=True)
+    is_tracking_active = models.BooleanField(default=False)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Location BK-{self.booking_id}"

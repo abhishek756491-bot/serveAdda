@@ -168,6 +168,26 @@ SIMPLE_JWT = {
     'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
 }
 
+import os
+
+# Razorpay Server-Side Keys (live karne par .env se set karein)
+RAZORPAY_KEY_ID = os.getenv('RAZORPAY_KEY_ID', '')
+RAZORPAY_KEY_SECRET = os.getenv('RAZORPAY_KEY_SECRET', '')
+
+# Invoice Seller Details
+PLATFORM_LEGAL_NAME = os.getenv('PLATFORM_LEGAL_NAME', 'serveAdda Technologies Pvt. Ltd.')
+PLATFORM_GSTIN = os.getenv('PLATFORM_GSTIN', 'UNREGISTERED-DEMO')
+
+# Email Setup (Default: Console backend prints OTP in Django terminal)
+EMAIL_BACKEND = os.getenv('EMAIL_BACKEND', 'django.core.mail.backends.console.EmailBackend')
+DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', 'no-reply@serveadda.com')
+
+
+EMAIL_HOST = 'abhishek756491@gmail.com'
+EMAIL_PORT = 587
+EMAIL_USE_TLS = True
+EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER', '')
+EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD', '') 
 #abhi123@gmail.com,abhishek
 #123456
 #"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoicmVmcmVzaCIsImV4cCI6MTc5NzQzMDc1MCwiaWF0IjoxNzk3MzQ0MzUwLCJqdGkiOiI0ZmNiOTEyZDQ2YWQ0MDE4ODk2N2FmNzI4ZGM5YTdjZCIsInVzZXJfaWQiOiIzIn0.BV_EKFaeih-sWHxarsC67gdx_vkQVkK7x1lcPGsG_J8"
