@@ -111,7 +111,6 @@ REST_FRAMEWORK = {
     )
 }
 
-AUTH_USER_MODEL = 'frontend.User'
 # Password validation
 # https://docs.djangoproject.com/en/6.1/ref/settings/#auth-password-validators
 
@@ -183,12 +182,8 @@ EMAIL_BACKEND = os.getenv('EMAIL_BACKEND', 'django.core.mail.backends.console.Em
 DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', 'no-reply@serveadda.com')
 
 
-EMAIL_HOST = 'abhishek756491@gmail.com'
-EMAIL_PORT = 587
-EMAIL_USE_TLS = True
+EMAIL_HOST = os.getenv('EMAIL_HOST', 'smtp.gmail.com')
+EMAIL_PORT = int(os.getenv('EMAIL_PORT', '587'))
+EMAIL_USE_TLS = os.getenv('EMAIL_USE_TLS', 'true').lower() == 'true'
 EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER', '')
-EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD', '') 
-#abhi123@gmail.com,abhishek
-#123456
-#"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoicmVmcmVzaCIsImV4cCI6MTc5NzQzMDc1MCwiaWF0IjoxNzk3MzQ0MzUwLCJqdGkiOiI0ZmNiOTEyZDQ2YWQ0MDE4ODk2N2FmNzI4ZGM5YTdjZCIsInVzZXJfaWQiOiIzIn0.BV_EKFaeih-sWHxarsC67gdx_vkQVkK7x1lcPGsG_J8"
-#"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoxNzk3MzQ0NjUwLCJpYXQiOjE3OTczNDQzNTAsImp0aSI6IjY0ZTI1OTJlYzc4ODQxOTc5ODVjY2QyMTlhZGZjMWU2IiwidXNlcl9pZCI6IjMifQ.y39gYtJrwz9pm2VN4TZZsHYF5eeZKtRkjixWUi38ax0"
+EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD', '')

@@ -219,7 +219,10 @@ class CustomLoginView(TokenObtainPairView):
 
 class CategoryViewSet(viewsets.ModelViewSet):
     serializer_class = CategorySerializer
-    permission_classes = [IsAuthenticated]
+
+    def get_permissions(self):
+        permission = AllowAny if self.action in ('list', 'retrieve') else IsAuthenticated
+        return [permission()]
 
     def get_queryset(self):
         if hasattr(self.request, 'tenant') and self.request.tenant:
@@ -232,7 +235,10 @@ class CategoryViewSet(viewsets.ModelViewSet):
 
 class ServiceViewSet(viewsets.ModelViewSet):
     serializer_class = ServiceSerializer
-    permission_classes = [IsAuthenticated]
+
+    def get_permissions(self):
+        permission = AllowAny if self.action in ('list', 'retrieve') else IsAuthenticated
+        return [permission()]
 
     def get_queryset(self):
         if hasattr(self.request, 'tenant') and self.request.tenant:
@@ -1244,47 +1250,6 @@ def booking_location_api(request, booking_id):
         'eta_mins': eta_mins,
         'updated_at': _iso(loc.updated_at),
     })
-    if not _is_host_or_admin(request.user):
-        return Response({'detail': 'Host or Super Admin access required.'}, status=status.HTTP_403_FORBIDDEN)
-
-    TenantModel = _find_model('Tenant', 'tenant')
-    tenant = getattr(request.user, 'tenant', None)
-
-    if not tenant and _is_super_admin(request.user) and TenantModel:
-        slug_hint = (
-            request.headers.get('X-Tenant-Slug')
-            or request.query_params.get('tenant')
-            or request.data.get('tenant_slug')
-            or ''
-        ).strip().lower()
-        if slug_hint:
-            tenant = TenantModel.objects.filter(subdomain_slug__iexact=slug_hint).first()
-
-    if not tenant:
-        return Response({'detail': 'No linked agency tenant found for this host.'}, status=status.HTTP_404_NOT_FOUND)
-
-    if request.method == 'PATCH':
-        new_plan_code = (request.data.get('plan') or request.data.get('plan_id') or '').strip().upper()
-        if new_plan_code in ('FREE', 'STARTER', 'PRO'):
-            plan_obj = _get_or_create_plan(new_plan_code)
-            if plan_obj:
-                tenant.plan = plan_obj
-                tenant.save(update_fields=['plan'])
-
-    code, label, price = _extract_plan_info(tenant.plan)
-    return Response({
-        'tenant_id': tenant.id,
-        'agency_name': tenant.agency_name,
-        'subdomain_slug': tenant.subdomain_slug,
-        'city': tenant.city,
-        'status': tenant.status,
-        'plan': code,
-        'plan_name': label,
-        'plan_price': price,
-        'created_at': _iso(tenant.created_at),
-    })
-
-
 # ==================== REVIEWS API ====================
 
 @api_view(['GET', 'POST'])

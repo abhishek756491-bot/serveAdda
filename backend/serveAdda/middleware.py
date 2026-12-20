@@ -6,8 +6,11 @@ class TenantMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        # Admin panel aur auth routes par tenant check bypass karein
-        if request.path.startswith('/admin/') or request.path.startswith('/serveAdda/auth/'):
+        # Admin, authentication, and public registration routes do not belong to a tenant.
+        if request.path.startswith('/admin/') or request.path.startswith((
+            '/api/v1/auth/',
+            '/api/v1/register/',
+        )):
             return self.get_response(request)
 
         # Header se tenant_id (subdomain_slug) nikalein
