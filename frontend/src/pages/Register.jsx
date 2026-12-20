@@ -13,10 +13,9 @@ const Register = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
-  // 'customer' | 'host'
   const [mode, setMode] = useState(searchParams.get('tab') === 'host' ? 'host' : 'customer');
 
-  // Customer fields
+  // Common & Customer fields
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
@@ -27,7 +26,7 @@ const Register = () => {
   const [agencyName, setAgencyName] = useState('');
   const [hostSlug, setHostSlug] = useState('');
   const [city, setCity] = useState('Muzaffarpur, Bihar');
-  const [plan, setPlan] = useState('PRO');
+  const [plan, setPlan] = useState('FREE');
 
   const [showPass, setShowPass] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -59,7 +58,7 @@ const Register = () => {
           tenant_slug: customerSlug || 'cleanpro',
         });
         localStorage.setItem('tenant_slug', customerSlug || 'cleanpro');
-        setSuccessMsg(res.data?.message || 'Customer account create ho gaya! Login page par ja rahe hain...');
+        setSuccessMsg(res.data?.message || 'Customer account created successfully! Redirecting to sign in...');
       } else {
         const res = await api.post('register/host/', {
           agency_name: agencyName,
@@ -72,18 +71,18 @@ const Register = () => {
           plan,
         });
         localStorage.setItem('tenant_slug', res.data?.tenant_slug || hostSlug);
-        setSuccessMsg(res.data?.message || 'Host Agency register ho gayi! Login page par ja rahe hain...');
+        setSuccessMsg(res.data?.message || 'Host Agency registered successfully! Redirecting to sign in...');
       }
 
       setTimeout(() => {
         navigate('/login');
-      }, 1600);
+      }, 1500);
     } catch (err) {
       const data = err.response?.data;
       const msg =
         data?.detail ||
         (typeof data === 'object' ? JSON.stringify(data) : '') ||
-        'Registration fail ho gaya. Details check karein.';
+        'Registration failed. Please check your details and try again.';
       setError(msg);
     } finally {
       setLoading(false);
@@ -148,7 +147,7 @@ const Register = () => {
         }
         .reg-tab-btn.active {
           background: #fff;
-          color: #4F46E5;
+          color: #0F766E;
           box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
         }
         .reg-input {
@@ -163,11 +162,11 @@ const Register = () => {
         }
         .reg-input:focus {
           background: #fff;
-          border-color: #6366F1;
+          border-color: #14B8A6;
           box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.12);
         }
         .reg-submit {
-          background: linear-gradient(135deg, #4F46E5, #7C3AED);
+          background: linear-gradient(135deg, #0F766E, #0D9488);
           color: #fff;
           border: none;
           border-radius: 14px;
@@ -217,19 +216,22 @@ const Register = () => {
             </h2>
             <p className="text-white-50 small">
               {mode === 'customer'
-                ? 'Zero advance booking, real-time slot locking, aur kaam complete hone ke baad Razorpay payment.'
-                : 'Apna khud ka isolated multi-tenant workspace banayein—services list karein, slots generate karein aur live orders manage karein.'}
+                ? 'Enjoy zero-advance bookings, real-time slot locking, and secure Razorpay payments only after your job is completed.'
+                : 'Create your own isolated multi-tenant workspace to publish services, manage live time slots, and track GST settlements.'}
             </p>
           </div>
 
-          <div className="mt-4 p-3 rounded-4" style={{ background: 'rgba(255,255,255,0.1)', border: '1px solid rgba(255,255,255,0.18)' }}>
+          <div
+            className="mt-4 p-3 rounded-4"
+            style={{ background: 'rgba(255,255,255,0.1)', border: '1px solid rgba(255,255,255,0.18)' }}
+          >
             <div className="fw-semibold small mb-1">
-              {mode === 'customer' ? '👤 Customer Flow' : '🏢 Host Agency Flow'}
+              {mode === 'customer' ? '👤 Customer Journey' : '🏢 Host Agency Journey'}
             </div>
             <div className="text-white-50" style={{ fontSize: 12 }}>
               {mode === 'customer'
-                ? 'Sign Up → Login → Pick Service & Slot → Pay After Work via Razorpay'
-                : 'Register Agency → Get Tenant Slug → Login to Host Console → Publish Services & Slots'}
+                ? 'Sign Up → Sign In → Pick Service & Slot → Pay After Work via Razorpay'
+                : 'Register Agency → Get Tenant Slug → Access Host Console → Publish Services & Slots'}
             </div>
           </div>
         </div>
@@ -248,9 +250,9 @@ const Register = () => {
               type="button"
               onClick={() => navigate('/login')}
               className="btn btn-link btn-sm text-decoration-none fw-bold"
-              style={{ color: '#4F46E5' }}
+              style={{ color: '#0F766E' }}
             >
-              Already have an account? Login →
+              Already have an account? Sign In →
             </button>
           </div>
 

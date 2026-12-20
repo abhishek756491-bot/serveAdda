@@ -1,22 +1,41 @@
 import { useEffect, useMemo, useState } from 'react';
+import LiveMap from '../components/LiveMap';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/axios';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/useAuth';
+import { POPULAR_SERVICE_CITIES, useServiceLocation } from '../hooks/useServiceLocation';
 
-const VISUAL_MAP = [
-  { match: ['ac', 'cool', 'appliance'], icon: '❄️', grad: 'linear-gradient(135deg, #06B6D4, #2563EB)', soft: '#ECFEFF' },
-  { match: ['clean', 'bath', 'kitchen', 'sofa', 'home'], icon: '✨', grad: 'linear-gradient(135deg, #6366F1, #8B5CF6)', soft: '#EEF2FF' },
-  { match: ['electr', 'wire', 'switch', 'fan', 'mcb'], icon: '⚡', grad: 'linear-gradient(135deg, #F59E0B, #EA580C)', soft: '#FFFBEB' },
-  { match: ['plumb', 'pipe', 'tap', 'water', 'tank'], icon: '🔧', grad: 'linear-gradient(135deg, #3B82F6, #0EA5E9)', soft: '#EFF6FF' },
-  { match: ['carpen', 'wood', 'door', 'furniture'], icon: '🪚', grad: 'linear-gradient(135deg, #D97706, #B45309)', soft: '#FEF3C7' },
-  { match: ['pest', 'termite', 'cockroach'], icon: '🛡️', grad: 'linear-gradient(135deg, #10B981, #059669)', soft: '#ECFDF5' },
-  { match: ['salon', 'hair', 'beauty', 'spa'], icon: '💇', grad: 'linear-gradient(135deg, #EC4899, #F43F5E)', soft: '#FDF2F8' },
-];
+const PHOTO_MAP = {
+  ac: 'https://images.unsplash.com/photo-1621905251189-08b45d6a269e?auto=format&fit=crop&w=900&q=80',
+  cleaning: 'https://images.unsplash.com/photo-1581578731548-c64695cc6952?auto=format&fit=crop&w=900&q=80',
+  bathroom: 'https://images.unsplash.com/photo-1584622650111-993a426fbf0a?auto=format&fit=crop&w=900&q=80',
+  kitchen: 'https://images.unsplash.com/photo-1556911220-bff31c812dba?auto=format&fit=crop&w=900&q=80',
+  sofa: 'https://images.unsplash.com/photo-1558317374-067fb5f30001?auto=format&fit=crop&w=900&q=80',
+  electrician: 'https://images.unsplash.com/photo-1621905252507-b35492cc74b4?auto=format&fit=crop&w=900&q=80',
+  plumber: 'https://images.unsplash.com/photo-1585704032915-c3400ca199e7?auto=format&fit=crop&w=900&q=80',
+  salon: 'https://images.unsplash.com/photo-1560066984-138dadb4c035?auto=format&fit=crop&w=900&q=80',
+  carpentry: 'https://images.unsplash.com/photo-1504148455328-c376907d081c?auto=format&fit=crop&w=900&q=80',
+  painting: 'https://images.unsplash.com/photo-1562259949-e8e7689d7828?auto=format&fit=crop&w=900&q=80',
+  pest: 'https://images.unsplash.com/photo-1584820927498-cfe5211fd8bf?auto=format&fit=crop&w=900&q=80',
+};
 
-const getVisualForText = (text = '') => {
+const getServicePhoto = (text = '') => {
   const n = text.toLowerCase();
-  const found = VISUAL_MAP.find((v) => v.match.some((k) => n.includes(k)));
-  return found || VISUAL_MAP[1];
+  if (/\bac\b/.test(n) || n.includes('cool') || n.includes('appliance')) return PHOTO_MAP.ac;
+  if (n.includes('bath')) return PHOTO_MAP.bathroom;
+  if (n.includes('sofa') || n.includes('carpet')) return PHOTO_MAP.sofa;
+  if (n.includes('kitchen')) return PHOTO_MAP.kitchen;
+  if (n.includes('clean') || n.includes('home')) return PHOTO_MAP.cleaning;
+  if (n.includes('electr') || n.includes('switch') || n.includes('wire') || n.includes('fan') || n.includes('mcb'))
+    return PHOTO_MAP.electrician;
+  if (n.includes('plumb') || n.includes('tap') || n.includes('tank') || n.includes('water') || n.includes('pipe'))
+    return PHOTO_MAP.plumber;
+  if (n.includes('salon') || n.includes('hair') || n.includes('beauty') || n.includes('spa')) return PHOTO_MAP.salon;
+  if (n.includes('carpen') || n.includes('door') || n.includes('furniture') || n.includes('wood'))
+    return PHOTO_MAP.carpentry;
+  if (n.includes('paint') || n.includes('wall')) return PHOTO_MAP.painting;
+  if (n.includes('pest') || n.includes('termite') || n.includes('cockroach')) return PHOTO_MAP.pest;
+  return PHOTO_MAP.cleaning;
 };
 
 const formatTime = (t = '') => {
@@ -26,8 +45,8 @@ const formatTime = (t = '') => {
 };
 
 const formatDatePill = (dateStr = '') => {
-  const dt = new Date(dateStr);
-  if (isNaN(dt.getTime())) return { day: dateStr, month: '' };
+  const dt = new Date(`${dateStr}T00:00:00`);
+  if (Number.isNaN(dt.getTime())) return { day: dateStr, month: '' };
   return {
     day: dt.getDate().toString().padStart(2, '0'),
     month: dt.toLocaleString('en-IN', { month: 'short' }).toUpperCase(),
@@ -47,10 +66,12 @@ const CustomerDashboard = () => {
   const [services, setServices] = useState([]);
   const [slots, setSlots] = useState([]);
   const [bookings, setBookings] = useState([]);
+  const [reviews, setReviews] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // Filters
-  const [city, setCity] = useState('Muzaffarpur, Bihar');
+  const { city, setCity } = useServiceLocation();
+  const locationOptions = useMemo(() => [...new Set([city, ...POPULAR_SERVICE_CITIES])], [city]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [selectedTenantFilter, setSelectedTenantFilter] = useState('ALL');
@@ -58,9 +79,9 @@ const CustomerDashboard = () => {
   const [onlyTopRated, setOnlyTopRated] = useState(false);
   const [sortBy, setSortBy] = useState('popular');
 
-  // Urban Company style Dynamic Popups
-  const [activeCatModal, setActiveCatModal] = useState(null); // opens when clicking a category tile
-  const [detailService, setDetailService] = useState(null); // opens on "View Details"
+  // Dynamic Popups
+  const [activeCatModal, setActiveCatModal] = useState(null);
+  const [detailService, setDetailService] = useState(null);
 
   // Checkout State
   const [selectedService, setSelectedService] = useState(null);
@@ -71,7 +92,7 @@ const CustomerDashboard = () => {
   const [serviceAddress, setServiceAddress] = useState('');
   const [bookingSubmitting, setBookingSubmitting] = useState(false);
 
-  // Post-Work Razorpay Modal
+  // Post-Work Razorpay Modal & Persistent Paid IDs
   const [payBooking, setPayBooking] = useState(null);
   const [payMethod, setPayMethod] = useState('UPI');
   const [payProcessing, setPayProcessing] = useState(false);
@@ -82,6 +103,14 @@ const CustomerDashboard = () => {
       return [];
     }
   });
+
+  // Customer Reviews Modal State
+  const [reviewBooking, setReviewBooking] = useState(null);
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState('');
+  const [reviewSubmitting, setReviewSubmitting] = useState(false);
+  const [pickupCoords, setPickupCoords] = useState({ lat: 26.1209, lng: 85.3647 });
+  const [trackBooking, setTrackBooking] = useState(null);
 
   const [toast, setToast] = useState({ type: '', text: '' });
   const tenantSlug = localStorage.getItem('tenant_slug') || 'cleanpro';
@@ -96,6 +125,7 @@ const CustomerDashboard = () => {
     return () => clearTimeout(t);
   }, [toast]);
 
+  // Auto-open service checkout if redirected from Home page
   useEffect(() => {
     const pendingTitle = sessionStorage.getItem('pending_booking_service');
     if (pendingTitle && services.length > 0) {
@@ -114,17 +144,31 @@ const CustomerDashboard = () => {
   const fetchAllData = async () => {
     setLoading(true);
     try {
-      const [catRes, srvRes, slotRes, bookRes, payRes] = await Promise.all([
-        api.get('categories/'),
-        api.get('services/'),
-        api.get('slots/'),
-        api.get('bookings/'),
+      const [catRes, srvRes, slotRes, bookRes, payRes, revRes] = await Promise.all([
+        api.get('categories/').catch(() => {
+          setToast({ type: 'error', text: 'Could not load service categories. Check the API connection.' });
+          return { data: [] };
+        }),
+        api.get('services/').catch(() => {
+          setToast({ type: 'error', text: 'Could not load services. Check the API connection.' });
+          return { data: [] };
+        }),
+        api.get('slots/').catch(() => ({ data: [] })),
+        api.get('bookings/').catch((err) => {
+          const message = err.response?.status === 401
+            ? 'Your sign-in expired. Please log in again to view bookings.'
+            : 'Bookings could not be loaded. The service catalog is still available.';
+          setToast({ type: 'error', text: message });
+          return { data: [] };
+        }),
         api.get('payments/').catch(() => ({ data: [] })),
+        api.get('reviews/').catch(() => ({ data: [] })),
       ]);
       setCategories(catRes.data.results || catRes.data || []);
       setServices(srvRes.data.results || srvRes.data || []);
       setSlots(slotRes.data.results || slotRes.data || []);
       setBookings(bookRes.data.results || bookRes.data || []);
+      setReviews(revRes.data.results || revRes.data || []);
 
       const payList = payRes.data.results || payRes.data || [];
       const dbPaidIds = payList
@@ -138,14 +182,43 @@ const CustomerDashboard = () => {
         });
       }
     } catch (err) {
-      console.error('API load error:', err);
-      setToast({ type: 'error', text: 'Data load nahi ho paya. Login check karein.' });
+      console.error('Catalog load error:', err);
+      setToast({
+        type: 'error',
+        text: 'Could not load the service catalog. Check that the API is running and try again.',
+      });
     } finally {
       setLoading(false);
     }
   };
 
-  // Helper: get services belonging to a specific DB category
+  const handleSubmitReview = async (e) => {
+    e.preventDefault();
+    if (!reviewBooking) return;
+    setReviewSubmitting(true);
+    try {
+      await api.post('reviews/', {
+        booking_id: reviewBooking.booking.id,
+        tenant_slug: tenantSlug,
+        service_name: reviewBooking.serviceName,
+        customer_name: user?.username || customerName || 'Verified Customer',
+        customer_email: user?.email || '',
+        rating: reviewRating,
+        comment: reviewComment.trim(),
+      });
+      setToast({ type: 'success', text: `Thank you! Your ${reviewRating}★ review has been published.` });
+      setReviewBooking(null);
+      setReviewRating(5);
+      setReviewComment('');
+      await fetchAllData();
+    } catch (err) {
+      const msg = err.response?.data?.detail || 'Could not submit review. Please try again.';
+      setToast({ type: 'error', text: msg });
+    } finally {
+      setReviewSubmitting(false);
+    }
+  };
+
   const getServicesByCategory = (catId) => {
     return services.filter((srv) => {
       const sCatId = typeof srv.category === 'object' ? srv.category?.id : srv.category;
@@ -163,15 +236,15 @@ const CustomerDashboard = () => {
     return Array.from(set);
   }, [services, tenantSlug]);
 
-  // Filtered Services for main list
   const filteredServices = useMemo(() => {
     let list = services.filter((srv) => {
       const catId = typeof srv.category === 'object' ? srv.category?.id : srv.category;
       const matchCat = selectedCategory === 'ALL' || String(catId) === String(selectedCategory);
 
+      const srvLabel = srv.title || srv.name || '';
       const matchSearch =
         !searchQuery.trim() ||
-        srv.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        srvLabel.toLowerCase().includes(searchQuery.toLowerCase()) ||
         srv.description?.toLowerCase().includes(searchQuery.toLowerCase());
 
       const agencyName = srv.tenant_name || (typeof srv.tenant === 'object' ? srv.tenant?.name : tenantSlug);
@@ -179,7 +252,7 @@ const CustomerDashboard = () => {
         selectedTenantFilter === 'ALL' ||
         agencyName?.toLowerCase() === selectedTenantFilter.toLowerCase();
 
-      const price = Number(srv.price || 0);
+      const price = Number(srv.base_price || srv.price || 0);
       const matchPrice = price <= Number(maxPrice);
 
       const rating = Number(srv.rating || 4.8);
@@ -188,12 +261,15 @@ const CustomerDashboard = () => {
       return matchCat && matchSearch && matchAgency && matchPrice && matchRating;
     });
 
-    if (sortBy === 'price_low') list = [...list].sort((a, b) => Number(a.price) - Number(b.price));
-    if (sortBy === 'price_high') list = [...list].sort((a, b) => Number(b.price) - Number(a.price));
+    if (sortBy === 'price_low') {
+      list = [...list].sort((a, b) => Number(a.base_price || a.price || 0) - Number(b.base_price || b.price || 0));
+    }
+    if (sortBy === 'price_high') {
+      list = [...list].sort((a, b) => Number(b.base_price || b.price || 0) - Number(a.base_price || a.price || 0));
+    }
     return list;
   }, [services, selectedCategory, searchQuery, selectedTenantFilter, maxPrice, onlyTopRated, sortBy, tenantSlug]);
 
-  // Dynamic click on a Category Card (Urban Company style popup + filter)
   const handleCategoryClick = (cat) => {
     setSelectedCategory(cat.id);
     setActiveCatModal(cat);
@@ -206,26 +282,48 @@ const CustomerDashboard = () => {
     }, 80);
   };
 
-  // Slots for Checkout
+  // Exclude booked, host-blocked, and expired past slots
+  const nowObj = new Date();
+  const todayStr = `${nowObj.getFullYear()}-${String(nowObj.getMonth() + 1).padStart(2, '0')}-${String(
+    nowObj.getDate()
+  ).padStart(2, '0')}`;
+  const currentHHMM = `${String(nowObj.getHours()).padStart(2, '0')}:${String(nowObj.getMinutes()).padStart(2, '0')}`;
+
   const availableSlots = useMemo(() => {
-    return slots.filter((sl) => {
-      const isFree =
-        sl.is_booked === false ||
-        sl.is_available === true ||
-        (!sl.is_booked && sl.status !== 'BOOKED');
-      if (!isFree) return false;
-      if (selectedService && sl.service) {
-        const slotSrvId = typeof sl.service === 'object' ? sl.service?.id : sl.service;
-        return String(slotSrvId) === String(selectedService.id);
-      }
-      return true;
-    });
-  }, [slots, selectedService]);
+    return slots
+      .filter((sl) => {
+        if (sl.is_booked === true || sl.is_available === false || sl.status === 'BOOKED') return false;
+
+        const d =
+          sl.slot_date ||
+          sl.date ||
+          (sl.start_time?.includes('T') ? sl.start_time.split('T')[0] : '');
+        const startHHMM = formatTime(sl.start_time);
+
+        if (d && d < todayStr) return false;
+        if (d === todayStr && startHHMM && startHHMM < currentHHMM) return false;
+
+        if (selectedService && sl.service) {
+          const slotSrvId = typeof sl.service === 'object' ? sl.service?.id : sl.service;
+          return String(slotSrvId) === String(selectedService.id);
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const da = a.slot_date || a.date || '';
+        const db = b.slot_date || b.date || '';
+        if (da !== db) return da.localeCompare(db);
+        return formatTime(a.start_time).localeCompare(formatTime(b.start_time));
+      });
+  }, [slots, selectedService, todayStr, currentHHMM]);
 
   const slotsByDate = useMemo(() => {
     const grouped = {};
     availableSlots.forEach((sl) => {
-      const d = sl.slot_date || sl.date || (sl.start_time?.includes('T') ? sl.start_time.split('T')[0] : 'Upcoming');
+      const d =
+        sl.slot_date ||
+        sl.date ||
+        (sl.start_time?.includes('T') ? sl.start_time.split('T')[0] : 'Upcoming');
       if (!grouped[d]) grouped[d] = [];
       grouped[d].push(sl);
     });
@@ -250,27 +348,33 @@ const CustomerDashboard = () => {
     }
   }, [view, dateKeys, selectedDate]);
 
-  const basePrice = Number(selectedService?.price || 0);
+  const basePrice = Number(selectedService?.base_price || selectedService?.price || 0);
   const gstAmount = +(basePrice * 0.18).toFixed(2);
   const totalPayable = +(basePrice + gstAmount).toFixed(2);
 
   const handleConfirmBooking = async (e) => {
     e.preventDefault();
     if (!selectedService || !selectedSlot) {
-      setToast({ type: 'error', text: 'Pehle koi live time slot select karein.' });
+      setToast({ type: 'error', text: 'Please select an available time slot first.' });
       return;
     }
     setBookingSubmitting(true);
     try {
       const fullAddress = [customerName, customerPhone, serviceAddress, city].filter(Boolean).join(', ');
-      await api.post('bookings/', {
+      const createdRes = await api.post('bookings/', {
         service: selectedService.id,
         slot: selectedSlot.id,
         address: fullAddress || city,
       });
+      if (createdRes.data?.id) {
+        await api.patch(`bookings/${createdRes.data.id}/location/`, {
+          customer_lat: pickupCoords.lat,
+          customer_lng: pickupCoords.lng,
+        }).catch(() => {});
+      }
       setToast({
         type: 'success',
-        text: 'Booking confirm ho gayi! Kaam complete hone ke baad My Bookings se Razorpay payment karein.',
+        text: 'Booking confirmed! Once the job is completed, pay securely via Razorpay from My Bookings.',
       });
       setSelectedService(null);
       setSelectedSlot(null);
@@ -281,7 +385,7 @@ const CustomerDashboard = () => {
       const msg = err.response?.data;
       setToast({
         type: 'error',
-        text: typeof msg === 'object' ? JSON.stringify(msg) : 'Booking fail ho gayi.',
+        text: typeof msg === 'object' ? JSON.stringify(msg) : 'Booking failed. Please try again.',
       });
     } finally {
       setBookingSubmitting(false);
@@ -297,7 +401,7 @@ const CustomerDashboard = () => {
         name: 'serveAdda',
         description: `Post-Service Payment — Booking #${booking.id}`,
         prefill: { email: user?.email || '', contact: customerPhone || '9999999999' },
-        theme: { color: '#4F46E5' },
+        theme: { color: '#0F766E' },
         handler: async (response) => {
           await recordPaymentOnBackend(booking, amount, 'RAZORPAY', response.razorpay_payment_id);
         },
@@ -397,12 +501,12 @@ const CustomerDashboard = () => {
           position: sticky;
           top: 0;
           z-index: 1030;
-          background: rgba(255, 255, 255, 0.9);
+          background: rgba(255, 255, 255, 0.92);
           backdrop-filter: blur(18px);
           border-bottom: 1px solid rgba(15, 23, 42, 0.08);
         }
         .sa-brand-pill {
-          background: linear-gradient(135deg, #0F172A, #312E81);
+          background: linear-gradient(135deg, #102A43, #0F766E);
           color: #fff;
           font-weight: 800;
           letter-spacing: 0.8px;
@@ -424,10 +528,11 @@ const CustomerDashboard = () => {
           gap: 8px;
           transition: all 0.2s ease;
         }
+        .sa-loc-box { width: 205px; min-width: 0; flex: 0 0 205px; }
         .sa-search-wrap:focus-within {
           background: #fff;
-          border-color: #6366F1;
-          box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.12);
+          border-color: #0F766E;
+          box-shadow: 0 0 0 4px rgba(15, 118, 110, 0.12);
         }
         .sa-loc-box select, .sa-search-wrap input {
           border: none;
@@ -436,54 +541,51 @@ const CustomerDashboard = () => {
           font-size: 14px;
           width: 100%;
         }
-        .sa-loc-box select { font-weight: 600; cursor: pointer; }
+        .sa-loc-box select { min-width: 0; flex: 1; font-weight: 600; cursor: pointer; text-overflow: ellipsis; }
 
         .sa-hero-card {
-          background: #fff;
+          background: linear-gradient(145deg, #fff 0%, #F3FBF9 100%);
           border-radius: 24px;
-          border: 1px solid rgba(15, 23, 42, 0.07);
-          box-shadow: 0 12px 30px -14px rgba(15, 23, 42, 0.08);
+          border: 1px solid rgba(15, 118, 110, 0.12);
+          box-shadow: 0 16px 36px -18px rgba(16, 42, 67, 0.16);
           animation: fadeUp 0.4s ease;
         }
         .sa-cat-tile {
-          background: #fff;
+          background: #F8FAFC;
           border: 1.5px solid #E2E8F0;
           border-radius: 16px;
-          padding: 14px 8px;
+          overflow: hidden;
           text-align: center;
           cursor: pointer;
           transition: all 0.25s cubic-bezier(0.22, 1, 0.36, 1);
         }
         .sa-cat-tile:hover {
           transform: translateY(-5px);
-          border-color: #6366F1;
-          box-shadow: 0 14px 24px -10px rgba(99, 102, 241, 0.28);
+          background: #fff;
+          border-color: #14B8A6;
+          box-shadow: 0 14px 24px -10px rgba(15, 118, 110, 0.24);
         }
         .sa-cat-tile.active {
-          border-color: #4F46E5;
-          background: #EEF2FF;
-          box-shadow: 0 10px 22px -10px rgba(79, 70, 229, 0.35);
+          border-color: #0F766E;
+          background: #E8F7F4;
+          box-shadow: 0 10px 22px -10px rgba(15, 118, 110, 0.28);
         }
-        .sa-cat-icon {
-          width: 48px;
-          height: 48px;
-          border-radius: 14px;
-          margin: 0 auto 10px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          font-size: 22px;
-          transition: transform 0.25s ease;
+        .sa-cat-photo {
+          width: 100%;
+          height: 72px;
+          object-fit: cover;
+          display: block;
+          transition: transform 0.35s ease;
         }
-        .sa-cat-tile:hover .sa-cat-icon { transform: scale(1.1) rotate(-4deg); }
+        .sa-cat-tile:hover .sa-cat-photo { transform: scale(1.08); }
 
         .sa-promo-banner {
           border-radius: 24px;
-          background: linear-gradient(-45deg, #0F172A, #312E81, #4F46E5, #7C3AED);
+          background: linear-gradient(-45deg, #102A43, #0F766E, #0D9488, #38B2AC);
           background-size: 300% 300%;
           animation: gradShift 10s ease infinite;
           color: #fff;
-          box-shadow: 0 18px 38px -12px rgba(79, 70, 229, 0.45);
+          box-shadow: 0 18px 38px -12px rgba(15, 118, 110, 0.35);
         }
         .sa-promo-badge-float {
           background: rgba(255, 255, 255, 0.14);
@@ -508,7 +610,7 @@ const CustomerDashboard = () => {
           background: #fff;
           border-radius: 20px;
           border: 1px solid rgba(15, 23, 42, 0.07);
-          padding: 18px;
+          padding: 16px;
           transition: all 0.28s cubic-bezier(0.22, 1, 0.36, 1);
           animation: fadeUp 0.4s ease both;
         }
@@ -517,32 +619,36 @@ const CustomerDashboard = () => {
           border-color: rgba(99, 102, 241, 0.35);
           box-shadow: 0 18px 34px -14px rgba(15, 23, 42, 0.14);
         }
-        .sa-srv-thumb {
-          width: 108px;
-          height: 108px;
+        .sa-srv-photo-wrap {
+          width: 132px;
+          height: 112px;
           border-radius: 16px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          font-size: 38px;
+          overflow: hidden;
           flex-shrink: 0;
-          transition: transform 0.3s ease;
+          background: #E2E8F0;
+          position: relative;
         }
-        .sa-srv-row:hover .sa-srv-thumb { transform: scale(1.05) rotate(-2deg); }
+        .sa-srv-photo-wrap img {
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+          transition: transform 0.4s ease;
+        }
+        .sa-srv-row:hover .sa-srv-photo-wrap img { transform: scale(1.08); }
 
         .sa-btn-dark {
-          background: linear-gradient(135deg, #4F46E5, #7C3AED);
+          background: linear-gradient(135deg, #0F766E, #0D9488);
           color: #fff;
           border: none;
           border-radius: 12px;
           font-weight: 600;
           padding: 10px 18px;
-          box-shadow: 0 8px 18px -6px rgba(99, 102, 241, 0.55);
+          box-shadow: 0 8px 18px -6px rgba(15, 118, 110, 0.38);
           transition: all 0.22s ease;
         }
         .sa-btn-dark:hover:not(:disabled) {
           transform: translateY(-2px);
-          box-shadow: 0 12px 24px -6px rgba(99, 102, 241, 0.75);
+          box-shadow: 0 12px 24px -6px rgba(15, 118, 110, 0.5);
           color: #fff;
         }
         .sa-btn-dark:disabled { opacity: 0.55; }
@@ -570,7 +676,7 @@ const CustomerDashboard = () => {
           transition: all 0.2s ease;
         }
         .sa-date-card.active {
-          background: linear-gradient(135deg, #4F46E5, #7C3AED);
+          background: linear-gradient(135deg, #0F766E, #0D9488);
           color: #fff;
           border-color: transparent;
           box-shadow: 0 10px 20px -6px rgba(99, 102, 241, 0.6);
@@ -600,7 +706,6 @@ const CustomerDashboard = () => {
           animation: pulseLive 2s infinite;
         }
 
-        /* Urban Company style Modal Backdrop */
         .uc-modal-backdrop {
           position: fixed;
           inset: 0;
@@ -625,11 +730,11 @@ const CustomerDashboard = () => {
         .uc-mini-card {
           border: 1.5px solid #E2E8F0;
           border-radius: 16px;
-          padding: 14px 16px;
+          padding: 12px 14px;
           transition: all 0.2s ease;
         }
         .uc-mini-card:hover {
-          border-color: #6366F1;
+          border-color: #14B8A6;
           background: #FAF9FF;
           transform: translateY(-2px);
         }
@@ -658,11 +763,8 @@ const CustomerDashboard = () => {
 
             <div className="sa-loc-box">
               <span>📍</span>
-              <select value={city} onChange={(e) => setCity(e.target.value)}>
-                <option value="Muzaffarpur, Bihar">Muzaffarpur, Bihar</option>
-                <option value="Bhopal, MP">Bhopal, MP</option>
-                <option value="Patna, Bihar">Patna, Bihar</option>
-                <option value="Indore, MP">Indore, MP</option>
+              <select aria-label="Choose service location" value={city} onChange={(e) => setCity(e.target.value)}>
+                {locationOptions.map((option) => <option key={option} value={option}>{option}</option>)}
               </select>
             </div>
 
@@ -682,9 +784,15 @@ const CustomerDashboard = () => {
 
           <div className="d-flex align-items-center gap-2">
             <button
+              onClick={() => navigate('/')}
+              className="btn btn-sm bg-light border rounded-3 px-3 py-2 fw-semibold d-none d-lg-inline-block"
+            >
+              Home
+            </button>
+            <button
               onClick={() => navigate('/register?tab=host')}
               className="btn btn-sm fw-semibold rounded-3 px-3 py-2 d-none d-md-inline-block"
-              style={{ background: '#EEF2FF', color: '#4F46E5' }}
+              style={{ background: '#E6F6F3', color: '#0F766E' }}
             >
               Register as Host
             </button>
@@ -707,7 +815,6 @@ const CustomerDashboard = () => {
       {/* ==================== SCREEN 1: DYNAMIC EXPLORE ==================== */}
       {view === 'explore' && (
         <div className="container-fluid px-3 px-lg-4 py-4" style={{ maxWidth: 1400 }}>
-          {/* HERO ROW: Dynamic Categories + Promo Banner */}
           <div className="row g-4 mb-4 align-items-stretch">
             <div className="col-lg-8">
               <div className="sa-hero-card p-4 h-100 d-flex flex-column justify-content-between">
@@ -720,28 +827,34 @@ const CustomerDashboard = () => {
                       <button
                         onClick={() => setSelectedCategory('ALL')}
                         className="btn btn-link btn-sm text-decoration-none fw-semibold p-0"
-                        style={{ color: '#4F46E5' }}
+                        style={{ color: '#0F766E' }}
                       >
                         Show All Categories ({services.length})
                       </button>
                     )}
                   </div>
                   <p className="text-muted small mb-0">
-                    Click any category below to view live services & instant booking slots in {city}
+                    Click any category below to view live services and instant booking slots in {city}
                   </p>
                 </div>
 
-                {/* 100% DYNAMIC CATEGORY TILES FROM DATABASE */}
                 {loading ? (
                   <p className="text-muted small mb-0">Loading live categories...</p>
                 ) : categories.length === 0 ? (
-                  <div className="alert alert-light border small mb-0">
-                    Database mein categories nahi mili. <code>python seed_demo.py</code> run karein.
+                  <div className="rounded-4 border p-4 p-lg-5 text-center" style={{ background: '#F3FBF9' }}>
+                    <div className="mb-2" style={{ fontSize: 34 }}>🧰</div>
+                    <h5 className="fw-bold mb-2">We’re preparing services in {city}</h5>
+                    <p className="text-muted small mb-3">
+                      The catalogue is empty right now. Please refresh in a moment or contact your local service partner.
+                    </p>
+                    <button type="button" onClick={fetchAllData} className="sa-btn-dark btn-sm">
+                      Refresh catalogue
+                    </button>
                   </div>
                 ) : (
                   <div className="row g-2 g-md-3">
                     {categories.map((cat) => {
-                      const vis = getVisualForText(cat.name);
+                      const catPhoto = cat.image || getServicePhoto(cat.name);
                       const count = getServicesByCategory(cat.id).length;
                       const isActive = String(selectedCategory) === String(cat.id);
 
@@ -751,18 +864,26 @@ const CustomerDashboard = () => {
                             onClick={() => handleCategoryClick(cat)}
                             className={`sa-cat-tile h-100 ${isActive ? 'active' : ''}`}
                           >
-                            <div className="sa-cat-icon" style={{ background: vis.grad }}>
-                              <span>{vis.icon}</span>
+                            <img
+                              src={catPhoto}
+                              alt={cat.name}
+                              className="sa-cat-photo"
+                              loading="lazy"
+                              onError={(e) => {
+                                e.currentTarget.src = PHOTO_MAP.cleaning;
+                              }}
+                            />
+                            <div className="p-2">
+                              <div className="fw-bold" style={{ fontSize: 12, lineHeight: 1.25 }}>
+                                {cat.name}
+                              </div>
+                              <small
+                                className="fw-semibold"
+                                style={{ fontSize: 10.5, color: count > 0 ? '#0F766E' : '#94A3B8' }}
+                              >
+                                {count} {count === 1 ? 'Service' : 'Services'}
+                              </small>
                             </div>
-                            <div className="fw-bold" style={{ fontSize: 12.5, lineHeight: 1.25 }}>
-                              {cat.name}
-                            </div>
-                            <small
-                              className="fw-semibold"
-                              style={{ fontSize: 10.5, color: count > 0 ? '#4F46E5' : '#94A3B8' }}
-                            >
-                              {count} {count === 1 ? 'Service' : 'Services'}
-                            </small>
                           </div>
                         </div>
                       );
@@ -772,7 +893,6 @@ const CustomerDashboard = () => {
               </div>
             </div>
 
-            {/* RIGHT PROMO BANNER */}
             <div className="col-lg-4">
               <div className="sa-promo-banner p-4 h-100 d-flex flex-column justify-content-between">
                 <div>
@@ -784,28 +904,27 @@ const CustomerDashboard = () => {
                     <span style={{ color: '#C4B5FD' }}>Pay only when satisfied.</span>
                   </h4>
                   <p className="text-white-50 small mb-3">
-                    Book any verified agency slot now. Once the technician completes your job, pay securely via Razorpay UPI / Card.
+                    Book any verified agency slot now. Once the technician completes your job, pay securely via Razorpay UPI or Card.
                   </p>
                 </div>
 
                 <div className="sa-promo-badge-float d-flex align-items-center justify-content-between">
                   <div>
-                    <div className="small text-white-50">Instant Cashback Code</div>
-                    <div className="fw-bold fs-6">SERVE100 • Flat ₹100 Off</div>
+                    <div className="small text-white-50">serveAdda Shield Protection</div>
+                    <div className="fw-bold fs-6">30-Day Service Warranty Included</div>
                   </div>
-                  <span style={{ fontSize: 28 }}>🎉</span>
+                  <span className="badge bg-success rounded-pill px-3 py-2">VERIFIED</span>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* MAIN BODY: Left Filters + Right Available Services */}
           <div className="row g-4" id="services-catalog-section">
             <div className="col-lg-3">
               <div className="sa-filter-panel">
                 <div className="d-flex justify-content-between align-items-center pb-3 mb-3 border-bottom">
                   <span className="fw-bold small text-uppercase" style={{ letterSpacing: 0.7 }}>
-                    Filters & Tenants
+                    Filters & Agencies
                   </span>
                   <button
                     onClick={() => {
@@ -816,7 +935,7 @@ const CustomerDashboard = () => {
                       setSearchQuery('');
                     }}
                     className="btn btn-link btn-sm p-0 text-decoration-none"
-                    style={{ color: '#4F46E5', fontSize: 12 }}
+                    style={{ color: '#0F766E', fontSize: 12 }}
                   >
                     Reset
                   </button>
@@ -859,7 +978,7 @@ const CustomerDashboard = () => {
                 <div className="mb-4">
                   <div className="d-flex justify-content-between align-items-center mb-1">
                     <span className="fw-semibold small text-secondary">Price Range (INR)</span>
-                    <span className="badge rounded-pill" style={{ background: '#EEF2FF', color: '#4F46E5' }}>
+                    <span className="badge rounded-pill" style={{ background: '#E6F6F3', color: '#0F766E' }}>
                       Up to ₹{maxPrice}
                     </span>
                   </div>
@@ -896,7 +1015,6 @@ const CustomerDashboard = () => {
               </div>
             </div>
 
-            {/* RIGHT: LIVE SERVICES LIST */}
             <div className="col-lg-9">
               <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                 <div className="d-flex align-items-center gap-2 flex-wrap">
@@ -935,10 +1053,9 @@ const CustomerDashboard = () => {
                 </div>
               ) : filteredServices.length === 0 ? (
                 <div className="bg-white rounded-4 p-5 text-center border">
-                  <div style={{ fontSize: 40 }} className="mb-2">🔎</div>
-                  <h6 className="fw-bold">Is category mein abhi koi service nahi hai</h6>
+                  <h6 className="fw-bold">No services available in this category yet</h6>
                   <p className="text-muted small mb-3">
-                    Saari categories dekhne ke liye Show All par click karein ya Host Portal se services add karein.
+                    Click Show All Services to browse the full catalog, or publish new services from the Host Portal.
                   </p>
                   <button onClick={() => setSelectedCategory('ALL')} className="sa-btn-dark btn-sm">
                     Show All Services
@@ -950,46 +1067,70 @@ const CustomerDashboard = () => {
                     const catObj = categories.find(
                       (c) => String(c.id) === String(typeof srv.category === 'object' ? srv.category?.id : srv.category)
                     );
-                    const vis = getVisualForText(catObj?.name || srv.name);
+                    const srvTitle = srv.title || srv.name || 'Home Service';
+                    const srvPrice = srv.base_price || srv.price || 0;
+                    const srvDuration = srv.duration_minutes || srv.duration || 60;
+                    const srvPhoto = srv.image || getServicePhoto(`${catObj?.name || ''} ${srvTitle}`);
                     const hostLabel = srv.tenant_name || tenantSlug.toUpperCase();
 
                     return (
                       <div
                         key={srv.id}
-                        style={{ animationDelay: `${idx * 50}ms` }}
+                        style={{ animationDelay: `${idx * 45}ms` }}
                         className="sa-srv-row d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3"
                       >
                         <div className="d-flex align-items-start gap-3 flex-grow-1">
-                          <div className="sa-srv-thumb" style={{ background: vis.grad }}>
-                            <span>{vis.icon}</span>
+                          <div
+                            className="sa-srv-photo-wrap"
+                            style={{ cursor: 'pointer' }}
+                            onClick={() => setDetailService({ ...srv, resolvedPhoto: srvPhoto })}
+                          >
+                            <img
+                              src={srvPhoto}
+                              alt={srvTitle}
+                              loading="lazy"
+                              onError={(e) => {
+                                e.currentTarget.src = PHOTO_MAP.cleaning;
+                              }}
+                            />
+                            <span
+                              className="badge position-absolute bottom-0 start-0 m-2 rounded-pill"
+                              style={{ background: 'rgba(15,23,42,0.82)', fontSize: 10.5 }}
+                            >
+                              ★ {srv.rating || '4.8'}
+                            </span>
                           </div>
 
                           <div>
                             <div className="d-flex flex-wrap align-items-center gap-2 mb-1">
-                              <h5 className="fw-bold mb-0" style={{ fontSize: 18 }}>
-                                {srv.name}
+                              <h5
+                                className="fw-bold mb-0"
+                                style={{ fontSize: 17.5, cursor: 'pointer' }}
+                                onClick={() => setDetailService({ ...srv, resolvedPhoto: srvPhoto })}
+                              >
+                                {srvTitle}
                               </h5>
                               <span
                                 className="badge rounded-pill px-2 py-1"
-                                style={{ background: '#EEF2FF', color: '#4F46E5', fontSize: 11 }}
+                                style={{ background: '#E6F6F3', color: '#0F766E', fontSize: 11 }}
                               >
-                                Host: {hostLabel}
+                                Agency: {hostLabel}
                               </span>
                             </div>
 
                             <p className="text-muted small mb-2">
                               {srv.description ||
-                                '• Verified agency technician • Eco-safe equipment • 30-day service warranty'}
+                                'Verified agency technician • Eco-safe equipment • 30-day service warranty'}
                             </p>
 
                             <div className="d-flex flex-wrap align-items-center gap-3 small fw-semibold">
-                              <span style={{ color: '#059669' }}>★ {srv.rating || '4.8'} (Verified)</span>
+                              <span style={{ color: '#059669' }}>✓ Verified Professional</span>
                               <span className="text-muted">|</span>
-                              <span className="text-secondary">⏱ {srv.duration || 60} Mins</span>
+                              <span className="text-secondary">⏱ {srvDuration} Mins</span>
                               <button
-                                onClick={() => setDetailService(srv)}
+                                onClick={() => setDetailService({ ...srv, resolvedPhoto: srvPhoto })}
                                 className="btn btn-link btn-sm p-0 text-decoration-none fw-semibold"
-                                style={{ color: '#4F46E5' }}
+                                style={{ color: '#0F766E' }}
                               >
                                 View Details →
                               </button>
@@ -1002,9 +1143,9 @@ const CustomerDashboard = () => {
                           style={{ minWidth: 165 }}
                         >
                           <div className="text-md-end">
-                            <div className="fw-bold fs-4 lh-1">₹{srv.price}</div>
-                            <small className="text-muted" style={{ fontSize: 11 }}>
-                              Fixed Standard Price
+                            <div className="fw-bold fs-4 lh-1">₹{srvPrice}</div>
+                            <small className="text-success fw-medium" style={{ fontSize: 11 }}>
+                              Pay after work
                             </small>
                           </div>
 
@@ -1022,44 +1163,45 @@ const CustomerDashboard = () => {
         </div>
       )}
 
-      {/* ==================== URBAN COMPANY STYLE CATEGORY QUICK-PICKER MODAL ==================== */}
+      {/* ==================== CATEGORY QUICK-PICKER MODAL ==================== */}
       {activeCatModal && (
         <div className="uc-modal-backdrop" onClick={() => setActiveCatModal(null)}>
           <div className="uc-modal-box" onClick={(e) => e.stopPropagation()}>
-            {/* Header */}
-            <div
-              className="p-4 text-white d-flex justify-content-between align-items-center"
-              style={{ background: getVisualForText(activeCatModal.name).grad }}
-            >
-              <div className="d-flex align-items-center gap-3">
-                <div
-                  className="rounded-4 d-flex align-items-center justify-content-center"
-                  style={{ width: 52, height: 52, background: 'rgba(255,255,255,0.2)', fontSize: 26 }}
-                >
-                  {getVisualForText(activeCatModal.name).icon}
-                </div>
-                <div>
-                  <h4 className="fw-bold mb-0">{activeCatModal.name}</h4>
-                  <small className="opacity-75">
-                    {getServicesByCategory(activeCatModal.id).length} Verified Packages in {city}
-                  </small>
-                </div>
-              </div>
-              <button
-                onClick={() => setActiveCatModal(null)}
-                className="btn btn-sm bg-white text-dark rounded-circle fw-bold"
-                style={{ width: 32, height: 32 }}
+            <div className="position-relative" style={{ height: 175 }}>
+              <img
+                src={activeCatModal.image || getServicePhoto(activeCatModal.name)}
+                alt={activeCatModal.name}
+                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                onError={(e) => {
+                  e.currentTarget.src = PHOTO_MAP.cleaning;
+                }}
+              />
+              <div
+                className="position-absolute d-flex flex-column justify-content-end p-4 text-white"
+                style={{
+                  inset: 0,
+                  background: 'linear-gradient(180deg, rgba(15,23,42,0.12) 20%, rgba(15,23,42,0.88) 100%)',
+                }}
               >
-                ✕
-              </button>
+                <button
+                  onClick={() => setActiveCatModal(null)}
+                  className="btn btn-sm bg-white text-dark rounded-circle fw-bold position-absolute top-0 end-0 m-3 shadow"
+                  style={{ width: 34, height: 34 }}
+                >
+                  ✕
+                </button>
+                <h4 className="fw-bold mb-0">{activeCatModal.name}</h4>
+                <small className="text-white-50">
+                  {getServicesByCategory(activeCatModal.id).length} Verified Packages in {city}
+                </small>
+              </div>
             </div>
 
-            {/* Dynamic Sub-Services Inside This Category */}
             <div className="p-4">
               {getServicesByCategory(activeCatModal.id).length === 0 ? (
                 <div className="text-center py-4 text-muted">
                   <p className="mb-3 small">
-                    Is category mein abhi koi service added nahi hai. Host Portal se service add karein.
+                    No services have been added to this category yet. Add services from the Host Portal.
                   </p>
                   <button
                     onClick={() => {
@@ -1074,29 +1216,44 @@ const CustomerDashboard = () => {
               ) : (
                 <>
                   <div className="d-flex flex-column gap-3 mb-4">
-                    {getServicesByCategory(activeCatModal.id).map((srv) => (
-                      <div
-                        key={srv.id}
-                        className="uc-mini-card d-flex flex-wrap justify-content-between align-items-center gap-3"
-                      >
-                        <div className="flex-grow-1" style={{ minWidth: 220 }}>
-                          <div className="d-flex align-items-center gap-2 mb-1">
-                            <span className="fw-bold">{srv.name}</span>
-                            <span className="small fw-semibold text-success">★ 4.8</span>
+                    {getServicesByCategory(activeCatModal.id).map((srv) => {
+                      const title = srv.title || srv.name || 'Service';
+                      const photo = srv.image || getServicePhoto(`${activeCatModal.name} ${title}`);
+                      return (
+                        <div
+                          key={srv.id}
+                          className="uc-mini-card d-flex flex-wrap justify-content-between align-items-center gap-3"
+                        >
+                          <div className="d-flex align-items-center gap-3 flex-grow-1" style={{ minWidth: 230 }}>
+                            <img
+                              src={photo}
+                              alt={title}
+                              className="rounded-3"
+                              style={{ width: 68, height: 68, objectFit: 'cover', flexShrink: 0 }}
+                              onError={(e) => {
+                                e.currentTarget.src = PHOTO_MAP.cleaning;
+                              }}
+                            />
+                            <div>
+                              <div className="d-flex align-items-center gap-2 mb-1">
+                                <span className="fw-bold small">{title}</span>
+                                <span className="small fw-semibold text-success">★ {srv.rating || '4.8'}</span>
+                              </div>
+                              <div className="small fw-bold text-dark">
+                                ₹{srv.base_price || srv.price}{' '}
+                                <span className="text-muted fw-normal">
+                                  • ⏱ {srv.duration_minutes || srv.duration || 60} mins
+                                </span>
+                              </div>
+                            </div>
                           </div>
-                          <p className="text-muted small mb-1">
-                            {srv.description || 'Verified doorstep service with 30-day warranty.'}
-                          </p>
-                          <div className="small fw-bold text-dark">
-                            ₹{srv.price} <span className="text-muted fw-normal">• ⏱ {srv.duration || 60} mins</span>
-                          </div>
-                        </div>
 
-                        <button onClick={() => openCheckout(srv)} className="sa-btn-dark btn-sm">
-                          Select Slot →
-                        </button>
-                      </div>
-                    ))}
+                          <button onClick={() => openCheckout(srv)} className="sa-btn-dark btn-sm">
+                            Select Slot →
+                          </button>
+                        </div>
+                      );
+                    })}
                   </div>
 
                   <div className="d-flex justify-content-between align-items-center pt-3 border-top">
@@ -1112,40 +1269,64 @@ const CustomerDashboard = () => {
         </div>
       )}
 
-      {/* ==================== SERVICE DETAILS MODAL ("VIEW DETAILS") ==================== */}
+      {/* ==================== SERVICE DETAILS MODAL ==================== */}
       {detailService && (
         <div className="uc-modal-backdrop" onClick={() => setDetailService(null)}>
-          <div className="uc-modal-box p-4" style={{ maxWidth: 500 }} onClick={(e) => e.stopPropagation()}>
-            <div className="d-flex justify-content-between align-items-start pb-3 border-bottom mb-3">
-              <div>
-                <span className="badge rounded-pill mb-2" style={{ background: '#EEF2FF', color: '#4F46E5' }}>
-                  Verified Package
-                </span>
-                <h5 className="fw-bold mb-0">{detailService.name}</h5>
-                <small className="text-muted">⏱ {detailService.duration || 60} mins • ★ 4.8 Rated</small>
-              </div>
-              <button className="btn-close" onClick={() => setDetailService(null)} />
-            </div>
-
-            <p className="small text-secondary mb-3">
-              {detailService.description || 'Standard verified agency service at your doorstep.'}
-            </p>
-
-            <div className="p-3 rounded-4 mb-4 small" style={{ background: '#F8FAFC' }}>
-              <div className="fw-bold mb-2">What&apos;s Included:</div>
-              <div className="mb-1">✓ Background-verified agency professional</div>
-              <div className="mb-1">✓ Standard tools & eco-safe consumables</div>
-              <div>✓ 30-day serveAdda service warranty & post-work Razorpay billing</div>
-            </div>
-
-            <div className="d-flex justify-content-between align-items-center">
-              <div>
-                <div className="fw-bold fs-4">₹{detailService.price}</div>
-                <small className="text-muted">Pay after work completion</small>
-              </div>
-              <button onClick={() => openCheckout(detailService)} className="sa-btn-dark px-4">
-                Book This Service →
+          <div className="uc-modal-box" style={{ maxWidth: 540 }} onClick={(e) => e.stopPropagation()}>
+            <div className="position-relative" style={{ height: 210 }}>
+              <img
+                src={detailService.resolvedPhoto || detailService.image || getServicePhoto(detailService.title || detailService.name)}
+                alt={detailService.title || detailService.name}
+                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                onError={(e) => {
+                  e.currentTarget.src = PHOTO_MAP.cleaning;
+                }}
+              />
+              <button
+                onClick={() => setDetailService(null)}
+                className="btn btn-sm bg-white text-dark rounded-circle fw-bold position-absolute top-0 end-0 m-3 shadow"
+                style={{ width: 34, height: 34 }}
+              >
+                ✕
               </button>
+              <span className="badge bg-dark position-absolute bottom-0 start-0 m-3 px-3 py-2 rounded-pill">
+                ★ {detailService.rating || '4.8'} • Verified Package
+              </span>
+            </div>
+
+            <div className="p-4">
+              <div className="d-flex justify-content-between align-items-start gap-2 mb-2">
+                <div>
+                  <h5 className="fw-bold mb-0">{detailService.title || detailService.name}</h5>
+                  <small className="text-muted">
+                    ⏱ {detailService.duration_minutes || detailService.duration || 60} mins
+                  </small>
+                </div>
+                <span className="badge bg-success-subtle text-success rounded-pill px-3 py-2">
+                  Pay After Work
+                </span>
+              </div>
+
+              <p className="small text-secondary mb-3">
+                {detailService.description || 'Standard verified agency service delivered at your doorstep.'}
+              </p>
+
+              <div className="p-3 rounded-4 mb-4 small" style={{ background: '#F8FAFC' }}>
+                <div className="fw-bold mb-2">What&apos;s Included:</div>
+                <div className="mb-1">✓ Background-verified agency professional</div>
+                <div className="mb-1">✓ Standard tools & eco-safe consumables</div>
+                <div>✓ 30-day serveAdda service warranty & post-work Razorpay billing</div>
+              </div>
+
+              <div className="d-flex justify-content-between align-items-center pt-3 border-top">
+                <div>
+                  <div className="fw-bold fs-4">₹{detailService.base_price || detailService.price}</div>
+                  <small className="text-muted">₹0 advance payment required</small>
+                </div>
+                <button onClick={() => openCheckout(detailService)} className="sa-btn-dark px-4">
+                  Book This Service →
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -1179,7 +1360,7 @@ const CustomerDashboard = () => {
 
                 {dateKeys.length === 0 ? (
                   <div className="alert alert-warning rounded-3 small mb-0">
-                    Abhi koi available slot nahi hai. Host Console se slots generate karein ya <code>python seed_demo.py</code> chalayein.
+                    No upcoming slots available right now. Generate new slots from the Host Console.
                   </div>
                 ) : (
                   <div className="d-flex flex-wrap gap-2">
@@ -1253,6 +1434,18 @@ const CustomerDashboard = () => {
                     />
                   </div>
                   <div className="col-12">
+                    <div className="col-12">
+                    <label className="form-label small fw-semibold">Pin Exact Doorstep Location (Real-Time Map)</label>
+                    <LiveMap
+                      mode="picker"
+                      initialLat={pickupCoords.lat}
+                      initialLng={pickupCoords.lng}
+                      onLocationPick={({ lat, lng, address }) => {
+                        setPickupCoords({ lat, lng });
+                        if (address) setServiceAddress(address);
+                      }}
+                    />
+                  </div>
                     <label className="form-label small fw-semibold">House / Flat No, Colony & Landmark</label>
                     <input
                       type="text"
@@ -1272,9 +1465,17 @@ const CustomerDashboard = () => {
                 <h6 className="fw-bold text-uppercase small text-secondary pb-3 border-bottom mb-3">
                   Booking Summary
                 </h6>
-                <div className="mb-3">
-                  <div className="fw-bold fs-6">{selectedService.name}</div>
-                  <small className="text-muted">Agency: {selectedService.tenant_name || tenantSlug.toUpperCase()}</small>
+                <div className="d-flex align-items-center gap-3 mb-3">
+                  <img
+                    src={selectedService.image || getServicePhoto(selectedService.title || selectedService.name)}
+                    alt={selectedService.title || selectedService.name}
+                    className="rounded-3"
+                    style={{ width: 58, height: 58, objectFit: 'cover', flexShrink: 0 }}
+                  />
+                  <div>
+                    <div className="fw-bold small">{selectedService.title || selectedService.name}</div>
+                    <small className="text-muted">Agency: {selectedService.tenant_name || tenantSlug.toUpperCase()}</small>
+                  </div>
                 </div>
 
                 <div className="p-3 rounded-3 mb-3 small" style={{ background: '#F8FAFC' }}>
@@ -1308,7 +1509,7 @@ const CustomerDashboard = () => {
                     <div className="fw-bold">Total Payable Amount</div>
                     <small className="text-muted" style={{ fontSize: 11 }}>Due after job completion</small>
                   </div>
-                  <span className="fw-bold fs-4" style={{ color: '#4F46E5' }}>₹{totalPayable.toFixed(2)}</span>
+                  <span className="fw-bold fs-4" style={{ color: '#0F766E' }}>₹{totalPayable.toFixed(2)}</span>
                 </div>
 
                 <button type="submit" disabled={!selectedSlot || bookingSubmitting} className="sa-btn-dark w-100 py-3">
@@ -1320,13 +1521,13 @@ const CustomerDashboard = () => {
         </div>
       )}
 
-      {/* ==================== MY BOOKINGS + POST-WORK RAZORPAY ==================== */}
+      {/* ==================== MY BOOKINGS + POST-WORK RAZORPAY + REVIEWS ==================== */}
       {view === 'bookings' && (
         <div className="container py-4" style={{ maxWidth: 960 }}>
           <div className="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
             <div>
               <h3 className="fw-bold mb-0">My Bookings & Invoices</h3>
-              <small className="text-muted">Kaam complete hone par Razorpay se payment unlock hoga</small>
+              <small className="text-muted">Razorpay payment unlocks automatically once the service is completed</small>
             </div>
             <button onClick={() => setView('explore')} className="sa-btn-dark">
               + Book New Service
@@ -1335,9 +1536,9 @@ const CustomerDashboard = () => {
 
           {bookings.length === 0 ? (
             <div className="bg-white rounded-4 border p-5 text-center">
-              <div style={{ fontSize: 44 }} className="mb-2">📅</div>
-              <h5 className="fw-bold">Abhi koi booking nahi hai</h5>
-              <button onClick={() => setView('explore')} className="sa-btn-dark mt-2">
+              <h5 className="fw-bold">No bookings yet</h5>
+              <p className="text-muted small mb-3">Book a verified home service with zero advance payment.</p>
+              <button onClick={() => setView('explore')} className="sa-btn-dark mt-1">
                 Explore Services
               </button>
             </div>
@@ -1352,44 +1553,83 @@ const CustomerDashboard = () => {
                 );
                 const rawStatus = (b.status || 'PENDING').toUpperCase();
                 const isPaid =
-                    paidIds.includes(b.id) ||
-                    b.is_paid ||
-                    rawStatus === 'PAID' ||
-                    ['PAID', 'SUCCESS'].includes(String(b.payment_status || '').toUpperCase());
+                  paidIds.includes(b.id) ||
+                  b.is_paid ||
+                  rawStatus === 'PAID' ||
+                  ['PAID', 'SUCCESS'].includes(String(b.payment_status || '').toUpperCase());
                 const isCompleted = rawStatus === 'COMPLETED';
                 const step = isPaid ? 4 : getStepIndex(rawStatus);
-                const itemPrice = Number(b.total_price || b.amount || srvObj?.price || 599);
+                const itemPrice = Number(b.total_price || b.amount || srvObj?.base_price || srvObj?.price || 599);
                 const finalBill = +(itemPrice * 1.18).toFixed(2);
+                const bookedName = b.service_name || srvObj?.title || srvObj?.name || `Service #${b.service}`;
+                const existingRev = reviews.find((r) => Number(r.booking_id) === Number(b.id));
 
                 return (
                   <div key={b.id} className="bg-white rounded-4 border p-4 shadow-sm">
                     <div className="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
-                      <div>
-                        <div className="d-flex align-items-center gap-2 mb-1">
-                          <span className="fw-bold text-muted small">#BK-{b.id}</span>
-                          <span className={`badge rounded-pill px-3 py-1 ${isPaid ? 'bg-success' : isCompleted ? 'bg-primary' : 'bg-light text-dark border'}`}>
-                            {isPaid ? 'PAID ✓' : rawStatus}
-                          </span>
-                        </div>
-                        <h5 className="fw-bold mb-1">{b.service_name || srvObj?.name || `Service #${b.service}`}</h5>
-                        <div className="text-muted small">
-                          🗓️ {slotObj?.date || b.date || 'Scheduled'} • ⏰ {formatTime(slotObj?.start_time) || 'Slot Locked'}
+                      <div className="d-flex align-items-center gap-3">
+                        <img
+                          src={srvObj?.image || getServicePhoto(bookedName)}
+                          alt={bookedName}
+                          className="rounded-3 d-none d-sm-block"
+                          style={{ width: 68, height: 68, objectFit: 'cover', flexShrink: 0 }}
+                        />
+                        <div>
+                          <div className="d-flex align-items-center gap-2 mb-1">
+                            <span className="fw-bold text-muted small">#BK-{b.id}</span>
+                            <span
+                              className={`badge rounded-pill px-3 py-1 ${
+                                isPaid ? 'bg-success' : isCompleted ? 'bg-primary' : 'bg-light text-dark border'
+                              }`}
+                            >
+                              {isPaid ? 'PAID ✓' : rawStatus}
+                            </span>
+                          </div>
+                          <h5 className="fw-bold mb-1">{bookedName}</h5>
+                          <div className="text-muted small">
+                            🗓️ {slotObj?.slot_date || slotObj?.date || b.date || 'Scheduled'} • ⏰{' '}
+                            {formatTime(slotObj?.start_time) || 'Slot Locked'}
+                          </div>
                         </div>
                       </div>
 
                       <div className="text-md-end">
-                        <div className="fw-bold fs-4" style={{ color: '#4F46E5' }}>₹{finalBill}</div>
+                        <div className="fw-bold fs-4" style={{ color: '#0F766E' }}>₹{finalBill}</div>
                         <small className="text-muted d-block mb-2">Incl. 18% GST</small>
                         {isPaid ? (
-                          <span className="badge bg-success-subtle text-success border px-3 py-2">✓ Paid via Razorpay</span>
+                          <span className="badge bg-success-subtle text-success border px-3 py-2">
+                            ✓ Paid via Razorpay
+                          </span>
                         ) : isCompleted ? (
                           <button onClick={() => startRazorpayPayment(b, finalBill)} className="sa-btn-razorpay">
                             Pay ₹{finalBill} via Razorpay →
                           </button>
                         ) : (
                           <span className="badge bg-light text-secondary border px-3 py-2">
-                            🔒 Pay unlocks after job completion
+                            🔒 Payment unlocks after job completion
                           </span>
+                        )}
+
+                        {(isCompleted || isPaid) && (
+                          <div className="mt-2">
+                            {existingRev ? (
+                              <span className="badge bg-warning-subtle text-warning-emphasis border px-3 py-2">
+                                {'★'.repeat(existingRev.rating)} Rated {existingRev.rating}/5
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setReviewRating(5);
+                                  setReviewComment('');
+                                  setReviewBooking({ booking: b, serviceName: bookedName });
+                                }}
+                                className="btn btn-sm btn-outline-primary rounded-3 fw-semibold px-3"
+                              >
+                                ★ Rate & Review Service
+                              </button>
+                            )}
+                          </div>
                         )}
                       </div>
                     </div>
@@ -1403,13 +1643,19 @@ const CustomerDashboard = () => {
                               width: 24,
                               height: 24,
                               fontSize: 11,
-                              background: i <= step ? '#4F46E5' : '#E2E8F0',
+                              background: i <= step ? '#0F766E' : '#E2E8F0',
                               color: i <= step ? '#fff' : '#64748B',
                             }}
                           >
                             {i <= step ? '✓' : i + 1}
                           </div>
-                          <span style={{ fontSize: 11, color: i <= step ? '#0F172A' : '#94A3B8', fontWeight: i <= step ? 600 : 400 }}>
+                          <span
+                            style={{
+                              fontSize: 11,
+                              color: i <= step ? '#0F172A' : '#94A3B8',
+                              fontWeight: i <= step ? 600 : 400,
+                            }}
+                          >
                             {lbl}
                           </span>
                         </div>
@@ -1470,6 +1716,81 @@ const CustomerDashboard = () => {
                 {payProcessing ? 'Verifying Payment...' : `Pay ₹${payBooking.amount} Now`}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== CUSTOMER REVIEW MODAL ==================== */}
+      {reviewBooking && (
+        <div className="uc-modal-backdrop" onClick={() => !reviewSubmitting && setReviewBooking(null)}>
+          <div className="uc-modal-box p-4" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
+            <div className="d-flex justify-content-between align-items-start pb-3 border-bottom mb-3">
+              <div>
+                <span className="badge rounded-pill mb-1" style={{ background: '#FFFBEB', color: '#D97706' }}>
+                  VERIFIED SERVICE FEEDBACK
+                </span>
+                <h5 className="fw-bold mb-0">{reviewBooking.serviceName}</h5>
+                <small className="text-muted">Booking #BK-{reviewBooking.booking.id}</small>
+              </div>
+              <button className="btn-close" onClick={() => !reviewSubmitting && setReviewBooking(null)} />
+            </div>
+
+            <form onSubmit={handleSubmitReview}>
+              <div className="mb-3 text-center">
+                <label className="form-label small fw-semibold d-block text-secondary">
+                  Tap to rate your experience
+                </label>
+                <div className="d-inline-flex gap-2">
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <button
+                      key={star}
+                      type="button"
+                      onClick={() => setReviewRating(star)}
+                      className="btn border-0 p-1"
+                      style={{
+                        fontSize: 34,
+                        lineHeight: 1,
+                        color: star <= reviewRating ? '#F59E0B' : '#CBD5E1',
+                      }}
+                    >
+                      ★
+                    </button>
+                  ))}
+                </div>
+                <div className="small fw-bold text-dark mt-1">{reviewRating} out of 5 Stars</div>
+              </div>
+
+              <div className="mb-4">
+                <label className="form-label small fw-semibold">Write your review</label>
+                <textarea
+                  rows="3"
+                  className="form-control rounded-3"
+                  placeholder="Share how the technician performed, punctuality, and service quality..."
+                  value={reviewComment}
+                  onChange={(e) => setReviewComment(e.target.value)}
+                  required
+                />
+              </div>
+
+              <button type="submit" disabled={reviewSubmitting} className="sa-btn-dark w-100 py-3">
+                {reviewSubmitting ? 'Submitting Review...' : 'Submit Review →'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+       
+       {trackBooking && (
+        <div className="uc-modal-backdrop" onClick={() => setTrackBooking(null)}>
+          <div className="uc-modal-box p-4" style={{ maxWidth: 680 }} onClick={(e) => e.stopPropagation()}>
+            <div className="d-flex justify-content-between align-items-center pb-3 border-bottom mb-3">
+              <div>
+                <h5 className="fw-bold mb-0">Live Technician Tracking — #BK-{trackBooking.id}</h5>
+                <small className="text-muted">{trackBooking.address}</small>
+              </div>
+              <button className="btn-close" onClick={() => setTrackBooking(null)} />
+            </div>
+            <LiveMap mode="tracking" role="CUSTOMER" bookingId={trackBooking.id} />
           </div>
         </div>
       )}

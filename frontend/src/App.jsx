@@ -1,30 +1,23 @@
+import { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { AuthProvider, useAuth } from './context/AuthContext';
+import { AuthProvider } from './context/AuthContext';
 import ProtectedRoute from './components/ProtectedRoute';
-import Login from './pages/Login';
-import CustomerDashboard from './pages/CustomerDashboard';
-import HostDashboard from './pages/HostDashboard';
-import AdminDashboard from './pages/AdminDashboard';
-import Home from './pages/Home';
-import Register from './pages/Register';
-
-const TempDashboard = ({ title }) => {
-  const { user, logout } = useAuth();
-  return (
-    <div className="container py-5">
-      <h2>{title}</h2>
-      <p>Logged in as: <strong>{user?.email}</strong> ({user?.role}) | Tenant: <strong>{user?.tenantId}</strong></p>
-      <button onClick={logout} className="btn btn-outline-dark btn-sm">Logout</button>
-    </div>
-  );
-};
-
+import SupportChat from './components/SupportChat';
+const Login = lazy(() => import('./pages/Login'));
+const CustomerDashboard = lazy(() => import('./pages/CustomerDashboard'));
+const HostDashboard = lazy(() => import('./pages/HostDashboard'));
+const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
+const Home = lazy(() => import('./pages/Home'));
+const Register = lazy(() => import('./pages/Register'));
+const ForgotPassword = lazy(() => import('./pages/ForgotPassword'));
 function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
+        <Suspense fallback={<div className="container py-5 text-center">Loading serveAdda…</div>}>
         <Routes>
           <Route path="/login" element={<Login />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
           <Route path="/" element={<Home />} />
 
           <Route
@@ -55,8 +48,9 @@ function App() {
           />
 
           <Route path="*" element={<Navigate to="/login" replace />} />
-          
         </Routes>
+        </Suspense>
+        <SupportChat />
       </BrowserRouter>
     </AuthProvider>
   );

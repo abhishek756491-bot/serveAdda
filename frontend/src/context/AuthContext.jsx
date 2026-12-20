@@ -1,27 +1,49 @@
-import { createContext, useContext, useState } from 'react';
+import { useEffect, useState } from 'react';
 import api from '../api/axios';
-
-const AuthContext = createContext();
+import AuthContext from './contextValue';
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(() => {
-    const saved = localStorage.getItem('user');
-    return saved ? JSON.parse(saved) : null;
+    try {
+      const saved = localStorage.getItem('user');
+      return saved && localStorage.getItem('access_token') ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
   });
 
+  useEffect(() => {
+    const clearExpiredUser = () => {
+      localStorage.removeItem('access_token');
+      localStorage.removeItem('refresh_token');
+      localStorage.removeItem('user');
+      setUser(null);
+    };
+    window.addEventListener('serveadda:auth-expired', clearExpiredUser);
+    return () => window.removeEventListener('serveadda:auth-expired', clearExpiredUser);
+  }, []);
+
   const login = async (email, password, tenantId = 'cleanpro') => {
-    // Login se pehle tenant_id set karein taaki axios interceptor bhej sake
-    localStorage.setItem('tenant_id', tenantId);
+    const cleanTenant = (tenantId || 'cleanpro').trim().toLowerCase();
+    localStorage.setItem('tenant_id', cleanTenant);
+    localStorage.setItem('tenant_slug', cleanTenant);
 
     const response = await api.post('auth/login/', { email, password });
     const { access, refresh } = response.data;
 
-    // Backend se aane wala role extract karein (fallback: CUSTOMER)
-    const role = response.data.role || response.data.user?.role || 'CUSTOMER';
+    const role = (response.data.role || response.data.user?.role || 'CUSTOMER').toUpperCase();
+    const resolvedSlug = response.data.tenant_slug || cleanTenant;
+    const fullName = response.data.full_name || email.split('@')[0];
+
+    localStorage.setItem('tenant_id', resolvedSlug);
+    localStorage.setItem('tenant_slug', resolvedSlug);
+
     const userData = {
-      email,
-      role: role.toUpperCase(),
-      tenantId,
+      email: response.data.email || email,
+      username: fullName,
+      full_name: fullName,
+      role,
+      tenantId: resolvedSlug,
     };
 
     localStorage.setItem('access_token', access);
@@ -36,6 +58,10 @@ export const AuthProvider = ({ children }) => {
     localStorage.removeItem('access_token');
     localStorage.removeItem('refresh_token');
     localStorage.removeItem('user');
+    localStorage.removeItem('tenant_id');
+    localStorage.removeItem('tenant_slug');
+    localStorage.removeItem('tenant_id');
+    localStorage.removeItem('tenant_slug');
     setUser(null);
   };
 
@@ -46,4 +72,3 @@ export const AuthProvider = ({ children }) => {
   );
 };
 
-export const useAuth = () => useContext(AuthContext);

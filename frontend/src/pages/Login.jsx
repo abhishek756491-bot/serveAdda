@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/useAuth';
 
 const Login = () => {
   const navigate = useNavigate();
@@ -37,7 +37,7 @@ const Login = () => {
         err?.response?.data?.detail ||
         err?.response?.data?.non_field_errors?.[0] ||
         err?.message ||
-        'Login failed. Email, password ya tenant slug check karein.';
+        'Login failed. Please check your email, password, or tenant slug.';
       setError(typeof msg === 'string' ? msg : JSON.stringify(msg));
     } finally {
       setLoading(false);
@@ -140,7 +140,7 @@ const Login = () => {
         }
         .sa-input-group:focus-within {
           background: #fff;
-          border-color: #6366F1;
+          border-color: #14B8A6;
           box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.12);
         }
         .sa-input-group input {
@@ -154,7 +154,7 @@ const Login = () => {
         }
 
         .sa-submit-btn {
-          background: linear-gradient(135deg, #4F46E5, #7C3AED);
+          background: linear-gradient(135deg, #0F766E, #0D9488);
           color: #fff;
           border: none;
           border-radius: 14px;
@@ -195,8 +195,8 @@ const Login = () => {
           transition: all 0.2s ease;
         }
         .sa-back-btn:hover {
-          background: #EEF2FF;
-          color: #4F46E5;
+          background: #E6F6F3;
+          color: #0F766E;
         }
       `}</style>
 
@@ -263,7 +263,7 @@ const Login = () => {
             </button>
             <span
               className="badge rounded-pill px-3 py-2"
-              style={{ background: '#EEF2FF', color: '#4F46E5', fontSize: 11 }}
+              style={{ background: '#E6F6F3', color: '#0F766E', fontSize: 11 }}
             >
               SECURE SIGN IN
             </span>
@@ -280,6 +280,17 @@ const Login = () => {
             {/* Tenant Slug */}
             <div className="mb-3">
               <label className="form-label small fw-semibold text-secondary mb-1">
+                <div className="d-flex justify-content-between align-items-center mb-1">
+                  <label className="form-label small fw-semibold text-secondary mb-0">Password</label>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/forgot-password')}
+                    className="btn btn-link btn-sm p-0 text-decoration-none fw-semibold"
+                    style={{ fontSize: 12, color: '#0F766E' }}
+                  >
+                    Forgot Password?
+                  </button>
+                </div>
                 Agency / Tenant Slug
               </label>
               <div className="sa-input-group">
