@@ -115,6 +115,7 @@ for cat_name, srv_list in CATALOG.items():
             'base_price': price,
             'duration': duration,
             'duration_minutes': duration,
+            'duration_mins': duration,
             'description': desc,
             'slug': slugify(title),
             'is_active': True,
@@ -128,6 +129,7 @@ if Slot:
     sl_fields = valid_fields(Slot)
     start_field = sl_fields.get('start_time')
     is_dt = start_field and start_field.get_internal_type() == 'DateTimeField'
+    date_field = 'slot_date' if 'slot_date' in sl_fields else 'date'
 
     slot_hours = [(9, 10), (11, 12), (14, 15), (16, 17)]
     today = date.today()
@@ -146,7 +148,7 @@ if Slot:
                 sl_lookup = build_kwargs(Slot, {
                     'tenant': tenant,
                     'service': srv_obj,
-                    'date': d,
+                    date_field: d,
                     'start_time': st_val,
                 })
                 sl_defaults = build_kwargs(Slot, {
