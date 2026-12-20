@@ -33,13 +33,29 @@ def build_kwargs(model, data):
             out[k] = v
     return out
 
-# 1. Tenant fetch / create
+# 1. Ensure the default tenant used by the frontend exists.
 tenant = None
 if Tenant:
-    t_fields = valid_fields(Tenant)
-    tenant = Tenant.objects.filter(slug='cleanpro').first() if 'slug' in t_fields else Tenant.objects.first()
+    tenant_fields = valid_fields(Tenant)
+    if 'subdomain_slug' in tenant_fields:
+        tenant = Tenant.objects.filter(subdomain_slug='cleanpro').first()
+
     if not tenant:
-        tenant = Tenant.objects.first()
+        Plan = find_model('plan')
+        if Plan:
+            plan_defaults = build_kwargs(Plan, {
+                'monthly_price': 0,
+                'max_services_limit': 5,
+                'is_active': True,
+            })
+            plan, _ = Plan.objects.get_or_create(name='Free Trial', defaults=plan_defaults)
+            tenant = Tenant.objects.create(**build_kwargs(Tenant, {
+                'plan': plan,
+                'agency_name': 'ServeAdda Demo Agency',
+                'subdomain_slug': 'cleanpro',
+                'city': 'Bhopal, Madhya Pradesh',
+                'status': 'ACTIVE',
+            }))
 
 # 2. 6 Categories + 12 Real Services
 CATALOG = {
