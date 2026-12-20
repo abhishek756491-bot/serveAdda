@@ -1094,6 +1094,8 @@ def forgot_password_request(request):
         return Response({'detail': 'Email address is required.'}, status=status.HTTP_400_BAD_REQUEST)
 
     generic_msg = 'If an account exists with this email, a 6-digit OTP has been sent (valid for 10 minutes).'
+    if settings.DEBUG and settings.EMAIL_BACKEND == 'django.core.mail.backends.console.EmailBackend':
+        generic_msg += ' Development mode: check the Django backend terminal for the OTP, or configure SMTP in backend/.env.'
     user = User.objects.filter(email__iexact=email, is_active=True).first()
     if not user:
         return Response({'message': generic_msg}, status=status.HTTP_200_OK)

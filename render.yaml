@@ -1,0 +1,53 @@
+databases:
+  - name: serveadda-db
+    databaseName: serveadda
+    user: serveadda
+    region: singapore
+    plan: free
+
+services:
+  - type: web
+    name: serveadda-api
+    runtime: python
+    region: singapore
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements-render.txt && python manage.py collectstatic --no-input && python manage.py migrate
+    startCommand: gunicorn backend.wsgi:application --bind 0.0.0.0:$PORT
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DEBUG
+        value: "false"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: serveadda-db
+          property: connectionString
+      - key: CORS_ALLOWED_ORIGINS
+        value: https://serveadda-web.onrender.com
+      - key: CSRF_TRUSTED_ORIGINS
+        value: https://serveadda-web.onrender.com
+      - key: EMAIL_BACKEND
+        value: django.core.mail.backends.smtp.EmailBackend
+      - key: EMAIL_HOST
+        value: smtp.gmail.com
+      - key: EMAIL_PORT
+        value: "587"
+      - key: EMAIL_USE_TLS
+        value: "true"
+
+  - type: web
+    name: serveadda-web
+    runtime: static
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    rootDir: frontend
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_BASE_URL
+        value: https://serveadda-api.onrender.com/api/v1/
