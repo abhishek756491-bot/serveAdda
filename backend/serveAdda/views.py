@@ -629,6 +629,18 @@ def register_host(request):
             status='ACTIVE' if is_admin_created else 'PENDING',
         )
 
+        # Give each new host a usable category list so the service form works
+        # immediately after registration, without relying on demo seed data.
+        for category_name in (
+            'AC & Appliance',
+            'Home Cleaning',
+            'Electricians',
+            'Plumbers',
+            'Carpentry',
+            'Pest Control',
+        ):
+            Category.objects.get_or_create(tenant=tenant, name=category_name)
+
         user_fields = {f.name for f in UserModel._meta.fields}
         u_kwargs = {'email': email, 'is_active': True}
 

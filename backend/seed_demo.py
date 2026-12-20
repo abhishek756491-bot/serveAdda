@@ -85,6 +85,15 @@ CATALOG = {
     ],
 }
 
+# Existing host tenants in a newly deployed database also need categories
+# before they can publish services from HostDashboard.
+for catalog_tenant in Tenant.objects.all() if Tenant else []:
+    for category_name in CATALOG:
+        Category.objects.get_or_create(
+            tenant=catalog_tenant,
+            name=category_name,
+        )
+
 created_services = []
 
 for cat_name, srv_list in CATALOG.items():

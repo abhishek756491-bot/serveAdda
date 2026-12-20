@@ -208,29 +208,14 @@ const HostDashboard = () => {
       setPayments(pList);
       setReviews(rList);
       if (subRes?.data?.plan) {
-     if (subRes?.data?.plan) {
         setSubscription({
           planId: subRes.data.plan,
-          status: subRes.data.status,
+          status: subRes.data.status === 'BLOCKED' ? 'EXPIRED' : subRes.data.status,
           startedAt: subRes.data.started_at,
           expiresAt: subRes.data.expires_at,
           autoRenew: Boolean(subRes.data.auto_renew),
           invoices: subRes.data.invoices || [],
         });
-      };
-   }
-
-      if (subRes?.data?.plan) {
-        setSubscription((prev) => ({
-          ...prev,
-          planId: subRes.data.plan,
-          status:
-            subRes.data.status === 'BLOCKED'
-              ? 'EXPIRED'
-              : subRes.data.plan === 'FREE'
-              ? 'TRIAL'
-              : 'ACTIVE',
-        }));
       }
 
       if (!srvCategory && cList.length > 0) setSrvCategory(String(cList[0].id));
@@ -522,6 +507,7 @@ const HostDashboard = () => {
         category: Number(srvCategory) || srvCategory,
         duration: Number(srvDuration) || 60,
         duration_minutes: Number(srvDuration) || 60,
+        duration_mins: Number(srvDuration) || 60,
         description: srvDesc.trim() || 'Verified agency doorstep service with standard warranty.',
       };
 
