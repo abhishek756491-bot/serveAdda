@@ -6,9 +6,6 @@ const Login = () => {
   const navigate = useNavigate();
   const { login } = useAuth();
 
-  const [tenantSlug, setTenantSlug] = useState(
-    localStorage.getItem('tenant_slug') || 'cleanpro'
-  );
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -21,12 +18,7 @@ const Login = () => {
     setLoading(true);
 
     try {
-      const cleanSlug = tenantSlug.trim().toLowerCase();
-      if (cleanSlug) {
-        localStorage.setItem('tenant_slug', cleanSlug);
-      }
-
-      const res = await login(email.trim(), password, cleanSlug);
+      const res = await login(email.trim(), password);
       const role = res?.role || res?.user?.role || localStorage.getItem('role');
 
       if (role === 'SUPER_ADMIN') navigate('/admin');
@@ -37,7 +29,7 @@ const Login = () => {
         err?.response?.data?.detail ||
         err?.response?.data?.non_field_errors?.[0] ||
         err?.message ||
-        'Login failed. Please check your email, password, or tenant slug.';
+        'Login failed. Please check your email and password.';
       setError(typeof msg === 'string' ? msg : JSON.stringify(msg));
     } finally {
       setLoading(false);
@@ -271,40 +263,12 @@ const Login = () => {
 
           <h3 className="fw-bold mb-1" style={{ color: '#0F172A' }}>Welcome back</h3>
           <p className="text-muted small mb-4">
-            Enter your agency slug and credentials to continue.
+            Sign in with the same account you use on ServeAdda.
           </p>
 
           {error && <div className="sa-error-box mb-3">{error}</div>}
 
           <form onSubmit={handleSubmit}>
-            {/* Tenant Slug */}
-            <div className="mb-3">
-              <label className="form-label small fw-semibold text-secondary mb-1">
-                <div className="d-flex justify-content-between align-items-center mb-1">
-                  <label className="form-label small fw-semibold text-secondary mb-0">Password</label>
-                  <button
-                    type="button"
-                    onClick={() => navigate('/forgot-password')}
-                    className="btn btn-link btn-sm p-0 text-decoration-none fw-semibold"
-                    style={{ fontSize: 12, color: '#0F766E' }}
-                  >
-                    Forgot Password?
-                  </button>
-                </div>
-                Agency / Tenant Slug
-              </label>
-              <div className="sa-input-group">
-                <span>🏢</span>
-                <input
-                  type="text"
-                  placeholder="e.g., cleanpro"
-                  value={tenantSlug}
-                  onChange={(e) => setTenantSlug(e.target.value)}
-                  required
-                />
-              </div>
-            </div>
-
             {/* Email */}
             <div className="mb-3">
               <label className="form-label small fw-semibold text-secondary mb-1">
@@ -324,9 +288,17 @@ const Login = () => {
 
             {/* Password */}
             <div className="mb-4">
-              <label className="form-label small fw-semibold text-secondary mb-1">
-                Password
-              </label>
+              <div className="d-flex justify-content-between align-items-center mb-1">
+                <label className="form-label small fw-semibold text-secondary mb-0">Password</label>
+                <button
+                  type="button"
+                  onClick={() => navigate('/forgot-password')}
+                  className="btn btn-link btn-sm p-0 text-decoration-none fw-semibold"
+                  style={{ fontSize: 12, color: '#0F766E' }}
+                >
+                  Forgot Password?
+                </button>
+              </div>
               <div className="sa-input-group">
                 <span>🔒</span>
                 <input

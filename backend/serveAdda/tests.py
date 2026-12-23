@@ -122,46 +122,19 @@ class HostCustomerFlowTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data, [])
 
-    def test_public_agency_list_only_includes_active_agencies_with_services(self):
-        Service.objects.create(
-            tenant=self.tenant,
-            category=self.category,
-            title='Bookable service',
-            description='Test service',
-            base_price='500.00',
-            duration_mins=60,
-        )
-        response = APIClient().get('/api/v1/agencies/')
-
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data, [{
-            'agency_name': self.tenant.agency_name,
-            'city': self.tenant.city,
-            'tenant_slug': self.tenant.subdomain_slug,
-        }])
-
-    def test_customer_registration_requires_a_selected_bookable_agency(self):
-        response = APIClient().post('/api/v1/register/customer/', {
-            'full_name': 'New Customer',
-            'email': 'new-customer@example.test',
-            'password': 'safe-test-pass',
-            'tenant_slug': 'unknown-agency',
-        }, format='json')
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-
-        Service.objects.create(
-            tenant=self.tenant,
-            category=self.category,
-            title='Bookable service',
-            description='Test service',
-            base_price='500.00',
-            duration_mins=60,
+    def test_customer_registration_does_not_require_an_agency_slug(self):
+        default_tenant = Tenant.objects.create(
+            plan=self.plan,
+            agency_name='Default Agency',
+            subdomain_slug='cleanpro',
+            city='Bhopal, MP',
+            status='ACTIVE',
         )
         response = APIClient().post('/api/v1/register/customer/', {
             'full_name': 'New Customer',
             'email': 'new-customer@example.test',
             'password': 'safe-test-pass',
-            'tenant_slug': self.tenant.subdomain_slug,
         }, format='json')
         self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
-        self.assertEqual(User.objects.get(email='new-customer@example.test').tenant, self.tenant)
+        self.assertEqual(response.data['tenant_slug'], default_tenant.subdomain_slug)
+        self.assertEqual(User.objects.get(email='new-customer@example.test').tenant, default_tenant)

@@ -20,9 +20,6 @@ const Register = () => {
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [customerSlug, setCustomerSlug] = useState('');
-  const [agencies, setAgencies] = useState([]);
-  const [agenciesLoading, setAgenciesLoading] = useState(true);
 
   // Host / Agency fields
   const [agencyName, setAgencyName] = useState('');
@@ -38,28 +35,6 @@ const Register = () => {
   useEffect(() => {
     if (searchParams.get('tab') === 'host') setMode('host');
   }, [searchParams]);
-
-  useEffect(() => {
-    let active = true;
-    api.get('agencies/')
-      .then(({ data }) => {
-        if (!active) return;
-        const availableAgencies = Array.isArray(data) ? data : data?.results || [];
-        setAgencies(availableAgencies);
-        setCustomerSlug((currentSlug) =>
-          availableAgencies.some((agency) => agency.tenant_slug === currentSlug)
-            ? currentSlug
-            : availableAgencies[0]?.tenant_slug || ''
-        );
-      })
-      .catch(() => {
-        if (active) setAgencies([]);
-      })
-      .finally(() => {
-        if (active) setAgenciesLoading(false);
-      });
-    return () => { active = false; };
-  }, []);
 
   const handleAgencyChange = (val) => {
     setAgencyName(val);
@@ -79,9 +54,10 @@ const Register = () => {
           phone,
           email,
           password,
-          tenant_slug: customerSlug,
         });
-        localStorage.setItem('tenant_slug', customerSlug);
+        if (res.data?.tenant_slug) {
+          localStorage.setItem('tenant_slug', res.data.tenant_slug);
+        }
         setSuccessMsg(res.data?.message || 'Customer account created successfully! Redirecting to sign in...');
       } else {
         const res = await api.post('register/host/', {
@@ -378,33 +354,6 @@ const Register = () => {
                 />
               </div>
 
-              {mode === 'customer' && (
-                <div className="col-12">
-                  <label className="form-label small fw-semibold text-secondary mb-1">Choose a service agency</label>
-                  <select
-                    className="reg-input"
-                    value={customerSlug}
-                    onChange={(e) => setCustomerSlug(e.target.value)}
-                    required
-                    disabled={agenciesLoading || agencies.length === 0}
-                  >
-                    <option value="">
-                      {agenciesLoading ? 'Loading agencies…' : 'No agencies with available services yet'}
-                    </option>
-                    {agencies.map((agency) => (
-                      <option key={agency.tenant_slug} value={agency.tenant_slug}>
-                        {agency.agency_name} — {agency.city}
-                      </option>
-                    ))}
-                  </select>
-                  {!agenciesLoading && agencies.length === 0 && (
-                    <div className="form-text text-danger">
-                      Customer sign-up will be available when an active agency publishes services.
-                    </div>
-                  )}
-                </div>
-              )}
-
               <div className="col-md-6">
                 <label className="form-label small fw-semibold text-secondary mb-1">Email Address *</label>
                 <input
@@ -442,7 +391,7 @@ const Register = () => {
 
             <button
               type="submit"
-              disabled={loading || (mode === 'customer' && (agenciesLoading || !customerSlug))}
+              disabled={loading}
               className="reg-submit mt-4"
             >
               {loading

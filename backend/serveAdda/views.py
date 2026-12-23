@@ -529,21 +529,6 @@ class TenantViewSet(viewsets.ModelViewSet):
 
 # ==================== PUBLIC REGISTRATION APIS ====================
 
-@api_view(['GET'])
-@permission_classes([AllowAny])
-def public_agencies(request):
-    """List active agencies that currently have services customers can book."""
-    agencies = []
-    for tenant in Tenant.objects.filter(status='ACTIVE').order_by('agency_name'):
-        if Service.objects.filter(tenant=tenant, is_active=True).exists():
-            agencies.append({
-                'agency_name': tenant.agency_name,
-                'city': tenant.city,
-                'tenant_slug': tenant.subdomain_slug,
-            })
-    return Response(agencies)
-
-
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def register_customer(request):
@@ -554,21 +539,16 @@ def register_customer(request):
     password = request.data.get('password') or ''
     full_name = (request.data.get('full_name') or '').strip()
     phone = (request.data.get('phone') or '').strip()
-    tenant_slug = (request.data.get('tenant_slug') or '').strip().lower()
+    tenant_slug = (request.data.get('tenant_slug') or 'cleanpro').strip().lower()
 
     if not email or not password:
         return Response({'detail': 'Email and password are required.'}, status=status.HTTP_400_BAD_REQUEST)
 
-    tenant = TenantModel.objects.filter(
-        subdomain_slug__iexact=tenant_slug,
-        status='ACTIVE',
-        service__is_active=True,
-    ).distinct().first() if TenantModel and tenant_slug else None
-    if not tenant:
-        return Response(
-            {'detail': 'Please choose an active agency with available services.'},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
+    tenant = None
+    if TenantModel:
+        tenant = TenantModel.objects.filter(subdomain_slug__iexact=tenant_slug).first()
+        if not tenant:
+            tenant = TenantModel.objects.filter(status='ACTIVE').order_by('id').first()
 
     if UserModel.objects.filter(email=email).exists():
         return Response({'detail': 'This email is already registered. Please sign in.'}, status=status.HTTP_400_BAD_REQUEST)
@@ -602,7 +582,12 @@ def register_customer(request):
     user.save()
 
     return Response(
-        {'message': 'Customer account created! Please sign in.', 'email': email, 'role': 'CUSTOMER'},
+        {
+            'message': 'Customer account created! Please sign in.',
+            'email': email,
+            'role': 'CUSTOMER',
+            'tenant_slug': getattr(tenant, 'subdomain_slug', ''),
+        },
         status=status.HTTP_201_CREATED,
     )
 

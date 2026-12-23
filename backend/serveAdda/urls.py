@@ -19,7 +19,6 @@ from serveAdda.views import (
     forgot_password_request,
     reset_password_confirm,
     booking_location_api,
-    public_agencies,
 )
 
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
@@ -59,7 +58,6 @@ urlpatterns = [
     path('bookings/<int:booking_id>/location/', booking_location_api, name='booking-location'),
 
     path('register/customer/', register_customer, name='register-customer'),
-    path('agencies/', public_agencies, name='public-agencies'),
     path('register/host/', register_host, name='register-host'),
     # API Routes (CRUD for Categories & Services)
     path('', include(router.urls)),
