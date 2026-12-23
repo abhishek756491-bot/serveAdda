@@ -19,6 +19,8 @@ from serveAdda.views import (
     forgot_password_request,
     reset_password_confirm,
     booking_location_api,
+    create_booking_payment_order,
+    verify_booking_payment,
 )
 
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
@@ -56,6 +58,8 @@ urlpatterns = [
     path('host/subscription/verify-payment/', verify_subscription_payment, name='sub-verify-payment'),
     path('host/subscription/invoices/<int:invoice_id>/pdf/', download_subscription_invoice_pdf, name='sub-invoice-pdf'),
     path('bookings/<int:booking_id>/location/', booking_location_api, name='booking-location'),
+    path('payments/create-order/', create_booking_payment_order, name='booking-payment-create-order'),
+    path('payments/verify/', verify_booking_payment, name='booking-payment-verify'),
 
     path('register/customer/', register_customer, name='register-customer'),
     path('register/host/', register_host, name='register-host'),

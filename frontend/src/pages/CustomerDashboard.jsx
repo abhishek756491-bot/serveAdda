@@ -53,8 +53,6 @@ const formatDatePill = (dateStr = '') => {
   };
 };
 
-const RAZORPAY_KEY_ID = import.meta.env.VITE_RAZORPAY_KEY_ID || '';
-
 const CustomerDashboard = () => {
   const navigate = useNavigate();
   const { user, logout } = useAuth();
@@ -67,6 +65,7 @@ const CustomerDashboard = () => {
   const [slots, setSlots] = useState([]);
   const [bookings, setBookings] = useState([]);
   const [reviews, setReviews] = useState([]);
+  const [payments, setPayments] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // Filters
@@ -92,17 +91,8 @@ const CustomerDashboard = () => {
   const [serviceAddress, setServiceAddress] = useState('');
   const [bookingSubmitting, setBookingSubmitting] = useState(false);
 
-  // Post-Work Razorpay Modal & Persistent Paid IDs
-  const [payBooking, setPayBooking] = useState(null);
-  const [payMethod, setPayMethod] = useState('UPI');
+  // Post-work Razorpay checkout
   const [payProcessing, setPayProcessing] = useState(false);
-  const [paidIds, setPaidIds] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem('sa_paid_bookings') || '[]');
-    } catch {
-      return [];
-    }
-  });
 
   // Customer Reviews Modal State
   const [reviewBooking, setReviewBooking] = useState(null);
@@ -169,18 +159,8 @@ const CustomerDashboard = () => {
       setSlots(slotRes.data.results || slotRes.data || []);
       setBookings(bookRes.data.results || bookRes.data || []);
       setReviews(revRes.data.results || revRes.data || []);
-
       const payList = payRes.data.results || payRes.data || [];
-      const dbPaidIds = payList
-        .map((p) => (typeof p.booking === 'object' ? p.booking?.id : p.booking))
-        .filter(Boolean);
-      if (dbPaidIds.length > 0) {
-        setPaidIds((prev) => {
-          const merged = Array.from(new Set([...prev, ...dbPaidIds]));
-          localStorage.setItem('sa_paid_bookings', JSON.stringify(merged));
-          return merged;
-        });
-      }
+      setPayments(payList);
     } catch (err) {
       console.error('Catalog load error:', err);
       setToast({
@@ -199,7 +179,6 @@ const CustomerDashboard = () => {
     try {
       await api.post('reviews/', {
         booking_id: reviewBooking.booking.id,
-        tenant_slug: tenantSlug,
         service_name: reviewBooking.serviceName,
         customer_name: user?.username || customerName || 'Verified Customer',
         customer_email: user?.email || '',
@@ -396,64 +375,55 @@ const CustomerDashboard = () => {
     }
   };
 
-  const startRazorpayPayment = (booking, amount) => {
-    if (RAZORPAY_KEY_ID && window.Razorpay) {
-      const options = {
-        key: RAZORPAY_KEY_ID,
-        amount: Math.round(Number(amount) * 100),
-        currency: 'INR',
-        name: 'serveAdda',
-        description: `Post-Service Payment — Booking #${booking.id}`,
-        prefill: { email: user?.email || '', contact: customerPhone || '9999999999' },
-        theme: { color: '#0F766E' },
-        handler: async (response) => {
-          await recordPaymentOnBackend(booking, amount, 'RAZORPAY', response.razorpay_payment_id);
-        },
-      };
-      const rzp = new window.Razorpay(options);
-      rzp.open();
-    } else {
-      setPayBooking({ booking, amount });
+  const startRazorpayPayment = async (booking) => {
+    if (!window.Razorpay) {
+      setToast({ type: 'error', text: 'Razorpay checkout could not load. Refresh the page and try again.' });
+      return;
     }
-  };
-
-  const recordPaymentOnBackend = async (booking, amount, method = 'UPI', txnId = `pay_${Date.now()}`) => {
     setPayProcessing(true);
     try {
-      await api.post('payments/', {
-        booking: booking.id,
-        amount: Number(amount),
-        payment_method: method,
-        transaction_id: txnId,
-        status: 'COMPLETED',
+      const { data: order } = await api.post('payments/create-order/', { booking: booking.id });
+      const checkout = new window.Razorpay({
+        key: order.key_id,
+        order_id: order.order_id,
+        amount: order.amount,
+        currency: order.currency,
+        name: 'serveAdda',
+        description: `Completed Service — Booking #${booking.id}`,
+        prefill: { email: user?.email || '', contact: customerPhone || '' },
+        theme: { color: '#0F766E' },
+        modal: { ondismiss: () => setPayProcessing(false) },
+        handler: async (response) => {
+          try {
+            await api.post('payments/verify/', {
+              razorpay_order_id: response.razorpay_order_id,
+              razorpay_payment_id: response.razorpay_payment_id,
+              razorpay_signature: response.razorpay_signature,
+            });
+            setToast({ type: 'success', text: `Payment for booking #BK-${booking.id} verified successfully.` });
+            await fetchAllData();
+          } catch (error) {
+            setToast({ type: 'error', text: error.response?.data?.detail || 'Payment verification failed. Contact support before retrying.' });
+          } finally {
+            setPayProcessing(false);
+          }
+        },
       });
-    } catch (_) {
-      try {
-        await api.post('payments/', { booking: booking.id, amount: Number(amount) });
-      } catch (e) {
-        console.warn('Payment record fallback:', e);
-      }
+      checkout.on('payment.failed', () => {
+        setPayProcessing(false);
+        setToast({ type: 'error', text: 'Razorpay payment did not complete. You have not been charged by ServeAdda.' });
+      });
+      checkout.open();
+    } catch (error) {
+      setPayProcessing(false);
+      setToast({ type: 'error', text: error.response?.data?.detail || 'Could not start Razorpay payment.' });
     }
-
-    try {
-      await api.patch(`bookings/${booking.id}/`, {
-        status: 'PAID',
-        payment_status: 'PAID',
-        is_paid: true,
-      });
-    } catch (_) {}
-
-    setPaidIds((prev) => {
-      const updated = Array.from(new Set([...prev, booking.id]));
-      localStorage.setItem('sa_paid_bookings', JSON.stringify(updated));
-      return updated;
-    });
-
-    setPayProcessing(false);
-    setPayBooking(null);
-    setToast({ type: 'success', text: `₹${amount} Razorpay payment successful! Receipt: ${txnId}` });
-    fetchAllData();
   };
+
+  const getPaymentForBooking = (bookingId) => payments.find((payment) => {
+    const paymentBookingId = typeof payment.booking === 'object' ? payment.booking?.id : payment.booking;
+    return String(paymentBookingId) === String(bookingId) && payment.status === 'SUCCESS';
+  });
 
   const getStepIndex = (status = '') => {
     const s = status.toUpperCase();
@@ -1556,11 +1526,8 @@ const CustomerDashboard = () => {
                   (sl) => String(sl.id) === String(typeof b.slot === 'object' ? b.slot?.id : b.slot)
                 );
                 const rawStatus = (b.status || 'PENDING').toUpperCase();
-                const isPaid =
-                  paidIds.includes(b.id) ||
-                  b.is_paid ||
-                  rawStatus === 'PAID' ||
-                  ['PAID', 'SUCCESS'].includes(String(b.payment_status || '').toUpperCase());
+                const payment = getPaymentForBooking(b.id);
+                const isPaid = Boolean(payment);
                 const isCompleted = rawStatus === 'COMPLETED';
                 const step = isPaid ? 4 : getStepIndex(rawStatus);
                 const itemPrice = Number(b.total_price || b.amount || srvObj?.base_price || srvObj?.price || 599);
@@ -1605,8 +1572,12 @@ const CustomerDashboard = () => {
                             ✓ Paid via Razorpay
                           </span>
                         ) : isCompleted ? (
-                          <button onClick={() => startRazorpayPayment(b, finalBill)} className="sa-btn-razorpay">
-                            Pay ₹{finalBill} via Razorpay →
+                          <button
+                            disabled={payProcessing}
+                            onClick={() => startRazorpayPayment(b)}
+                            className="sa-btn-razorpay"
+                          >
+                            {payProcessing ? 'Opening secure checkout…' : `Pay ₹${finalBill} via Razorpay →`}
                           </button>
                         ) : (
                           <span className="badge bg-light text-secondary border px-3 py-2">
@@ -1614,7 +1585,7 @@ const CustomerDashboard = () => {
                           </span>
                         )}
 
-                        {(isCompleted || isPaid) && (
+                        {isPaid && (
                           <div className="mt-2">
                             {existingRev ? (
                               <span className="badge bg-warning-subtle text-warning-emphasis border px-3 py-2">
@@ -1670,57 +1641,6 @@ const CustomerDashboard = () => {
               })}
             </div>
           )}
-        </div>
-      )}
-
-      {/* ==================== RAZORPAY TEST CHECKOUT MODAL ==================== */}
-      {payBooking && (
-        <div className="uc-modal-backdrop" onClick={() => !payProcessing && setPayBooking(null)}>
-          <div className="uc-modal-box" style={{ maxWidth: 420 }} onClick={(e) => e.stopPropagation()}>
-            <div className="p-4 text-white" style={{ background: 'linear-gradient(135deg, #072654, #2B84EA)' }}>
-              <div className="d-flex justify-content-between align-items-start">
-                <div>
-                  <span className="badge bg-white text-primary fw-bold mb-2">Razorpay Secure</span>
-                  <h5 className="fw-bold mb-0">serveAdda Payment</h5>
-                  <small className="opacity-75">Booking #BK-{payBooking.booking.id}</small>
-                </div>
-                <div className="text-end">
-                  <div className="fs-4 fw-bold">₹{payBooking.amount}</div>
-                  <small className="opacity-75">Test Mode</small>
-                </div>
-              </div>
-            </div>
-            <div className="p-4">
-              <div className="d-flex flex-column gap-2 mb-4">
-                {[
-                  { id: 'UPI', label: 'UPI / QR (PhonePe, GPay, Paytm)', icon: '📱' },
-                  { id: 'CARD', label: 'Credit / Debit Card', icon: '💳' },
-                  { id: 'NETBANKING', label: 'Netbanking', icon: '🏦' },
-                ].map((m) => (
-                  <div
-                    key={m.id}
-                    onClick={() => setPayMethod(m.id)}
-                    className="p-3 rounded-3 d-flex align-items-center justify-content-between"
-                    style={{
-                      cursor: 'pointer',
-                      border: payMethod === m.id ? '2px solid #2B84EA' : '1.5px solid #E2E8F0',
-                      background: payMethod === m.id ? '#EFF6FF' : '#fff',
-                    }}
-                  >
-                    <span className="small fw-semibold">{m.icon} &nbsp;{m.label}</span>
-                    <input type="radio" checked={payMethod === m.id} readOnly />
-                  </div>
-                ))}
-              </div>
-              <button
-                disabled={payProcessing}
-                onClick={() => recordPaymentOnBackend(payBooking.booking, payBooking.amount, payMethod)}
-                className="sa-btn-razorpay w-100 py-3"
-              >
-                {payProcessing ? 'Verifying Payment...' : `Pay ₹${payBooking.amount} Now`}
-              </button>
-            </div>
-          </div>
         </div>
       )}
 

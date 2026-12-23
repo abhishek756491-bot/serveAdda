@@ -1,10 +1,14 @@
 from datetime import date, timedelta
+import hashlib
+import hmac
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.test import override_settings
 from rest_framework import status
 from rest_framework.test import APIClient, APITestCase
 
-from .models import Booking, Category, Service, ServiceSlot, SubscriptionPlan, Tenant
+from .models import Booking, Category, Payment, Service, ServiceSlot, SubscriptionPlan, Tenant
 
 
 User = get_user_model()
@@ -80,9 +84,81 @@ class HostCustomerFlowTests(APITestCase):
         self.assertEqual(confirm_response.status_code, status.HTTP_200_OK, confirm_response.data)
         self.assertEqual(confirm_response.data['status'], 'CONFIRMED')
 
+        skipped_status = host_client.patch(
+            f"/api/v1/bookings/{booking_response.data['id']}/",
+            {'status': 'COMPLETED'}, format='json',
+        )
+        self.assertEqual(skipped_status.status_code, status.HTTP_400_BAD_REQUEST)
+        customer_status_change = customer_client.patch(
+            f"/api/v1/bookings/{booking_response.data['id']}/",
+            {'status': 'COMPLETED'}, format='json',
+        )
+        self.assertEqual(customer_status_change.status_code, status.HTTP_403_FORBIDDEN)
+
+        in_progress_response = host_client.patch(
+            f"/api/v1/bookings/{booking_response.data['id']}/",
+            {'status': 'IN_PROGRESS'}, format='json',
+        )
+        self.assertEqual(in_progress_response.status_code, status.HTTP_200_OK, in_progress_response.data)
+        completed_response = host_client.patch(
+            f"/api/v1/bookings/{booking_response.data['id']}/",
+            {'status': 'COMPLETED'}, format='json',
+        )
+        self.assertEqual(completed_response.status_code, status.HTTP_200_OK, completed_response.data)
+
+        premature_review = customer_client.post('/api/v1/reviews/', {
+            'booking_id': booking_response.data['id'], 'rating': 5, 'comment': 'Great service',
+        }, format='json')
+        self.assertEqual(premature_review.status_code, status.HTTP_400_BAD_REQUEST)
+
+        unconfigured_payment = customer_client.post('/api/v1/payments/create-order/', {
+            'booking': booking_response.data['id'],
+        }, format='json')
+        self.assertEqual(unconfigured_payment.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+        self.assertFalse(Payment.objects.filter(booking_id=booking_response.data['id']).exists())
+
+        with override_settings(RAZORPAY_KEY_ID='rzp_test_key', RAZORPAY_KEY_SECRET='test-secret'):
+            with patch('serveAdda.views.razorpay.Client') as client_class:
+                client_class.return_value.order.create.return_value = {
+                    'id': 'order_test_booking_1', 'amount': 94282, 'currency': 'INR',
+                }
+                order_response = customer_client.post('/api/v1/payments/create-order/', {
+                    'booking': booking_response.data['id'],
+                }, format='json')
+                self.assertEqual(order_response.status_code, status.HTTP_201_CREATED, order_response.data)
+
+            payment_id = 'pay_verified_test_1'
+            signature = hmac.new(
+                b'test-secret',
+                f"order_test_booking_1|{payment_id}".encode(),
+                hashlib.sha256,
+            ).hexdigest()
+            verify_response = customer_client.post('/api/v1/payments/verify/', {
+                'razorpay_order_id': 'order_test_booking_1',
+                'razorpay_payment_id': payment_id,
+                'razorpay_signature': signature,
+            }, format='json')
+            self.assertEqual(verify_response.status_code, status.HTTP_200_OK, verify_response.data)
+            self.assertEqual(verify_response.data['status'], 'SUCCESS')
+
+        review_response = customer_client.post('/api/v1/reviews/', {
+            'booking_id': booking_response.data['id'], 'rating': 5, 'comment': 'Great service',
+        }, format='json')
+        self.assertEqual(review_response.status_code, status.HTTP_201_CREATED, review_response.data)
+        duplicate_review = customer_client.post('/api/v1/reviews/', {
+            'booking_id': booking_response.data['id'], 'rating': 4, 'comment': 'Another review',
+        }, format='json')
+        self.assertEqual(duplicate_review.status_code, status.HTTP_400_BAD_REQUEST)
+        tenant_reviews = host_client.get(f'/api/v1/reviews/?tenant={self.tenant.subdomain_slug}')
+        self.assertEqual(tenant_reviews.status_code, status.HTTP_200_OK)
+        self.assertEqual(tenant_reviews.data[0]['rating'], 5)
+        refreshed_catalog = customer_client.get('/api/v1/services/')
+        self.assertEqual(refreshed_catalog.data[0]['rating'], 5.0)
+        self.assertEqual(refreshed_catalog.data[0]['review_count'], 1)
+
         customer_bookings = customer_client.get('/api/v1/bookings/')
         self.assertEqual(customer_bookings.status_code, status.HTTP_200_OK)
-        self.assertEqual(customer_bookings.data[0]['status'], 'CONFIRMED')
+        self.assertEqual(customer_bookings.data[0]['status'], 'COMPLETED')
 
     def test_public_host_registration_creates_categories_for_the_host(self):
         client = APIClient()

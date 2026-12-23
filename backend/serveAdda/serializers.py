@@ -45,11 +45,35 @@ class CategorySerializer(serializers.ModelSerializer):
 class ServiceSerializer(serializers.ModelSerializer):
     tenant_name = serializers.CharField(source='tenant.agency_name', read_only=True)
     tenant_slug = serializers.CharField(source='tenant.subdomain_slug', read_only=True)
+    rating = serializers.SerializerMethodField()
+    review_count = serializers.SerializerMethodField()
+
+    def _review_stats(self, obj):
+        cache = getattr(self, '_service_review_stats', {})
+        if obj.pk in cache:
+            return cache[obj.pk]
+
+        from django.db.models import Avg, Count
+        from .models import ServiceReview
+
+        result = ServiceReview.objects.filter(
+            tenant_slug=obj.tenant.subdomain_slug,
+            service_name=obj.title,
+        ).aggregate(rating=Avg('rating'), review_count=Count('id'))
+        cache[obj.pk] = result
+        self._service_review_stats = cache
+        return result
+
+    def get_rating(self, obj):
+        return self._review_stats(obj)['rating']
+
+    def get_review_count(self, obj):
+        return self._review_stats(obj)['review_count']
 
     class Meta:
         model = Service
         fields = '__all__'
-        read_only_fields = ('tenant', 'tenant_name', 'tenant_slug')
+        read_only_fields = ('tenant', 'tenant_name', 'tenant_slug', 'rating', 'review_count')
     
 from .models import Category, Service, ServiceSlot
 
@@ -68,8 +92,8 @@ class BookingSerializer(serializers.ModelSerializer):
 class PaymentSerializer(serializers.ModelSerializer):
     class Meta:
         model = Payment
-        fields = '__all__'
-        read_only_fields = ('tenant', 'amount', 'status')
+        exclude = ('razorpay_signature',)
+        read_only_fields = ('tenant', 'amount', 'status', 'razorpay_order_id', 'transaction_id', 'paid_at')
 
 
 class ReviewSerializer(serializers.ModelSerializer):

@@ -172,8 +172,14 @@ const HostDashboard = () => {
   useEffect(() => {
     const refreshOrders = async () => {
       try {
-        const response = await api.get('bookings/');
-        setBookings(response.data.results || response.data || []);
+        const [bookingsResponse, reviewsResponse, paymentsResponse] = await Promise.all([
+          api.get('bookings/'),
+          api.get(`reviews/?tenant=${tenantSlug}`),
+          api.get('payments/'),
+        ]);
+        setBookings(bookingsResponse.data.results || bookingsResponse.data || []);
+        setReviews(reviewsResponse.data.results || reviewsResponse.data || []);
+        setPayments(paymentsResponse.data.results || paymentsResponse.data || []);
       } catch (error) {
         console.error('Could not refresh host bookings:', error);
       }
@@ -250,23 +256,11 @@ const HostDashboard = () => {
     const srvObj = services.find((s) => String(s.id) === String(srvId));
     const payObj = payments.find(
       (p) => String(typeof p.booking === 'object' ? p.booking?.id : p.booking) === String(b.id)
+        && p.status === 'SUCCESS'
     );
 
-    const localPaidIds = (() => {
-      try {
-        return JSON.parse(localStorage.getItem('sa_paid_bookings') || '[]');
-      } catch {
-        return [];
-      }
-    })();
-
     const rawStatus = (b.status || 'PENDING').toUpperCase();
-    const isPaid =
-      Boolean(payObj) ||
-      Boolean(b.is_paid) ||
-      rawStatus === 'PAID' ||
-      ['PAID', 'SUCCESS', 'COMPLETED'].includes(String(b.payment_status || '').toUpperCase()) ||
-      localPaidIds.includes(b.id);
+    const isPaid = Boolean(payObj);
 
     const baseAmount = pickPositiveNumber(
       b.base_price,
@@ -1282,10 +1276,10 @@ const HostDashboard = () => {
                 <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                   <div>
                     <h6 className="fw-bold text-uppercase mb-0" style={{ letterSpacing: 0.6 }}>
-                      Incoming Customer Bookings (Isolated by Tenant_ID)
+                      Incoming Customer Bookings
                     </h6>
                     <small className="text-muted">
-                      Marking a job completed automatically unlocks post-work Razorpay payment for the customer
+                      Accept the request, start the work, and mark it completed. The customer then pays and can leave a review.
                     </small>
                   </div>
                   <button onClick={fetchHostData} className="btn btn-sm btn-light border rounded-3">

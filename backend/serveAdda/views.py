@@ -392,18 +392,23 @@ class BookingViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['patch'], url_path='status')
     def update_status(self, request, pk=None):
+        if (
+            str(getattr(request.user, 'role', '')).upper() != 'HOST'
+            or not request.tenant
+            or getattr(request.user, 'tenant_id', None) != request.tenant.id
+        ):
+            return Response({'detail': 'Only the assigned host can update booking progress.'}, status=status.HTTP_403_FORBIDDEN)
         booking = self.get_object()
-        new_status = request.data.get('status')
+        new_status = str(request.data.get('status') or '').upper().replace('-', '_')
 
         ALLOWED_TRANSITIONS = {
-            'PENDING': ['CONFIRMED', 'CANCELLED'],
-            'CONFIRMED': ['IN_PROGRESS', 'CANCELLED'],
-            'IN_PROGRESS': ['COMPLETED', 'CANCELLED'],
-            'COMPLETED': [],
-            'CANCELLED': [],
+            'PENDING': {'CONFIRMED', 'CANCELLED'},
+            'CONFIRMED': {'IN_PROGRESS', 'CANCELLED'},
+            'IN_PROGRESS': {'COMPLETED', 'CANCELLED'},
         }
 
-        if new_status not in ALLOWED_TRANSITIONS.get(booking.status, []):
+        current_status = str(booking.status).upper().replace('-', '_')
+        if new_status not in ALLOWED_TRANSITIONS.get(current_status, set()):
             return Response(
                 {"error": f"Cannot change status from {booking.status} to {new_status}."},
                 status=status.HTTP_400_BAD_REQUEST
@@ -421,9 +426,13 @@ class BookingViewSet(viewsets.ModelViewSet):
 
     def partial_update(self, request, *args, **kwargs):
         instance = self.get_object()
+        if str(getattr(request.user, 'role', '')).upper() != 'HOST':
+            return Response({'detail': 'Only the assigned host can update booking progress.'}, status=status.HTTP_403_FORBIDDEN)
+        if not request.tenant or getattr(request.user, 'tenant_id', None) != request.tenant.id:
+            return Response({'detail': 'You can only update bookings for your own agency.'}, status=status.HTTP_403_FORBIDDEN)
+
         if (
-            str(getattr(request.user, 'role', '')).upper() == 'HOST'
-            and instance.service_id
+            instance.service_id
             and instance.service.tenant_id == request.tenant.id
             and instance.tenant_id != request.tenant.id
         ):
@@ -431,46 +440,32 @@ class BookingViewSet(viewsets.ModelViewSet):
             instance.tenant = request.tenant
             instance.save(update_fields=['tenant'])
 
-        updated_fields = []
+        if set(request.data.keys()) != {'status'}:
+            return Response({'detail': 'Hosts may update only the booking status.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        new_status = request.data.get('status')
-        if new_status:
-            field = instance._meta.get_field('status')
-            valid_choice = None
-            if field.choices:
-                for val, _ in field.choices:
-                    if str(val).lower().replace('-', '_') == str(new_status).lower().replace('-', '_'):
-                        valid_choice = val
-                        break
-            else:
-                valid_choice = new_status
+        new_status = str(request.data.get('status') or '').upper().replace('-', '_')
+        current_status = str(instance.status).upper().replace('-', '_')
+        allowed_transitions = {
+            'PENDING': {'CONFIRMED', 'CANCELLED'},
+            'CONFIRMED': {'IN_PROGRESS', 'CANCELLED'},
+            'IN_PROGRESS': {'COMPLETED', 'CANCELLED'},
+        }
+        if new_status not in allowed_transitions.get(current_status, set()):
+            return Response(
+                {'detail': f'Cannot change booking from {instance.status} to {new_status or "(empty)"}.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
-            if valid_choice:
-                instance.status = valid_choice
-                updated_fields.append('status')
-
-        model_field_names = {f.name for f in instance._meta.fields}
-        if 'is_paid' in model_field_names and 'is_paid' in request.data:
-            instance.is_paid = bool(request.data.get('is_paid'))
-            updated_fields.append('is_paid')
-
-        if 'payment_status' in model_field_names and request.data.get('payment_status'):
-            instance.payment_status = request.data.get('payment_status')
-            updated_fields.append('payment_status')
-
-        if updated_fields:
-            with transaction.atomic():
-                instance.save(update_fields=updated_fields)
-                if str(instance.status).upper() in ('CANCELLED', 'REJECTED') and getattr(instance, 'slot', None):
-                    instance.slot.is_booked = False
-                    instance.slot.save(update_fields=['is_booked'])
-            serializer = self.get_serializer(instance)
-            return Response(serializer.data)
-
-        return super().partial_update(request, *args, **kwargs)
+        instance.tenant = request.tenant
+        instance.status = new_status
+        instance.save(update_fields=['tenant', 'status', 'updated_at'])
+        if new_status == 'CANCELLED' and instance.slot:
+            instance.slot.is_booked = False
+            instance.slot.save(update_fields=['is_booked'])
+        return Response(self.get_serializer(instance).data)
 
 
-class PaymentViewSet(viewsets.ModelViewSet):
+class PaymentViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = PaymentSerializer
     permission_classes = [IsAuthenticated]
 
@@ -481,45 +476,99 @@ class PaymentViewSet(viewsets.ModelViewSet):
             return Payment.objects.filter(tenant=self.request.tenant)
         return Payment.objects.none()
 
-    def create(self, request, *args, **kwargs):
-        booking_id = request.data.get('booking')
-        payment_method = request.data.get('payment_method', 'UPI')
-        transaction_id = request.data.get('transaction_id') or f"rzp_{int(datetime.now().timestamp())}"
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def create_booking_payment_order(request):
+    if str(getattr(request.user, 'role', '')).upper() != 'CUSTOMER':
+        return Response({'detail': 'Only the customer can pay for this booking.'}, status=status.HTTP_403_FORBIDDEN)
 
-        if not booking_id:
-            return Response({"error": "booking is required"}, status=status.HTTP_400_BAD_REQUEST)
+    try:
+        booking = Booking.objects.select_related('tenant').get(
+            id=request.data.get('booking'), customer=request.user
+        )
+    except (Booking.DoesNotExist, TypeError, ValueError):
+        return Response({'detail': 'Booking not found.'}, status=status.HTTP_404_NOT_FOUND)
 
-        try:
-            booking_filters = {'id': booking_id}
-            if str(getattr(request.user, 'role', '')).upper() == 'CUSTOMER':
-                booking_filters['customer'] = request.user
-            else:
-                booking_filters['tenant'] = request.tenant
-            booking = Booking.objects.get(**booking_filters)
-        except Booking.DoesNotExist:
-            return Response({"error": "Invalid Booking ID"}, status=status.HTTP_404_NOT_FOUND)
+    if booking.status != 'COMPLETED':
+        return Response({'detail': 'Payment is available after the host marks the work completed.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        if hasattr(booking, 'payment'):
-            return Response({"error": "Payment already exists for this booking."}, status=status.HTTP_400_BAD_REQUEST)
+    if Payment.objects.filter(booking=booking, status='SUCCESS').exists():
+        return Response({'detail': 'This booking has already been paid.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        # Store GST-inclusive amount (base + 18% GST) matching invoice & Razorpay checkout
-        base_amt = Decimal(str(booking.total_amount or 0))
-        gst_inclusive = (base_amt * Decimal('1.18')).quantize(Decimal('0.01'))
+    key_id = getattr(settings, 'RAZORPAY_KEY_ID', '')
+    key_secret = getattr(settings, 'RAZORPAY_KEY_SECRET', '')
+    if not key_id or not key_secret or razorpay is None:
+        return Response({'detail': 'Razorpay is not configured on the server.'}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
 
-        with transaction.atomic():
-            payment = Payment.objects.create(
-                tenant=booking.tenant,
-                booking=booking,
-                amount=gst_inclusive,
-                payment_method=payment_method,
-                transaction_id=transaction_id,
-                status='SUCCESS'
-            )
-            if booking.status == 'PENDING':
-                booking.status = 'CONFIRMED'
-                booking.save(update_fields=['status'])
+    amount = (Decimal(str(booking.total_amount or 0)) * Decimal('1.18')).quantize(Decimal('0.01'))
+    try:
+        client = razorpay.Client(auth=(key_id, key_secret))
+        order = client.order.create({
+            'amount': int(amount * 100),
+            'currency': 'INR',
+            'receipt': f'serveadda_{booking.id}_{secrets.token_hex(4)}',
+            'notes': {'booking_id': str(booking.id), 'tenant_slug': booking.tenant.subdomain_slug},
+        })
+    except Exception:
+        return Response({'detail': 'Razorpay could not create a payment order. Please try again.'}, status=status.HTTP_502_BAD_GATEWAY)
 
-        return Response(PaymentSerializer(payment).data, status=status.HTTP_201_CREATED)
+    payment, _ = Payment.objects.update_or_create(
+        booking=booking,
+        defaults={
+            'tenant': booking.tenant,
+            'amount': amount,
+            'payment_method': 'RAZORPAY',
+            'razorpay_order_id': order['id'],
+            'razorpay_signature': '',
+            'transaction_id': f"pending_{booking.id}_{secrets.token_hex(8)}",
+            'status': 'PENDING',
+            'paid_at': None,
+        },
+    )
+    return Response({
+        'key_id': key_id,
+        'order_id': order['id'],
+        'amount': order['amount'],
+        'currency': order['currency'],
+        'payment_id': payment.id,
+    }, status=status.HTTP_201_CREATED)
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def verify_booking_payment(request):
+    if str(getattr(request.user, 'role', '')).upper() != 'CUSTOMER':
+        return Response({'detail': 'Only the customer can verify this payment.'}, status=status.HTTP_403_FORBIDDEN)
+
+    order_id = str(request.data.get('razorpay_order_id') or '').strip()
+    payment_id = str(request.data.get('razorpay_payment_id') or '').strip()
+    signature = str(request.data.get('razorpay_signature') or '').strip()
+    if not order_id or not payment_id or not signature:
+        return Response({'detail': 'Razorpay order, payment, and signature are required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    payment = Payment.objects.select_related('booking', 'tenant').filter(
+        booking__customer=request.user,
+        razorpay_order_id=order_id,
+        status='PENDING',
+    ).first()
+    if not payment:
+        return Response({'detail': 'Pending payment order not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+    key_secret = getattr(settings, 'RAZORPAY_KEY_SECRET', '')
+    expected_signature = hmac.new(
+        key_secret.encode('utf-8'),
+        f'{order_id}|{payment_id}'.encode('utf-8'),
+        hashlib.sha256,
+    ).hexdigest()
+    if not key_secret or not hmac.compare_digest(expected_signature, signature):
+        return Response({'detail': 'Razorpay signature verification failed.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    payment.transaction_id = payment_id
+    payment.razorpay_signature = signature
+    payment.status = 'SUCCESS'
+    payment.paid_at = timezone.now()
+    payment.save(update_fields=['transaction_id', 'razorpay_signature', 'status', 'paid_at'])
+    return Response(PaymentSerializer(payment).data, status=status.HTTP_200_OK)
 
 
 class ReviewViewSet(viewsets.ModelViewSet):
@@ -534,6 +583,8 @@ class ReviewViewSet(viewsets.ModelViewSet):
         return Review.objects.none()
 
     def create(self, request, *args, **kwargs):
+        if str(getattr(request.user, 'role', '')).upper() != 'CUSTOMER':
+            return Response({'detail': 'Only customers can submit service reviews.'}, status=status.HTTP_403_FORBIDDEN)
         booking_id = request.data.get('booking')
         rating = request.data.get('rating')
         comment = request.data.get('comment', '')
@@ -550,6 +601,8 @@ class ReviewViewSet(viewsets.ModelViewSet):
 
         if booking.status != 'COMPLETED':
             return Response({"error": "You can only review a COMPLETED booking."}, status=status.HTTP_400_BAD_REQUEST)
+        if not Payment.objects.filter(booking=booking, status='SUCCESS').exists():
+            return Response({'detail': 'Please complete payment before rating this service.'}, status=status.HTTP_400_BAD_REQUEST)
 
         if hasattr(booking, 'review'):
             return Response({"error": "Review already submitted for this booking."}, status=status.HTTP_400_BAD_REQUEST)
@@ -1361,6 +1414,10 @@ def reviews_collection(request):
     if booking:
         if getattr(booking, 'customer_id', None) != request.user.id and not _is_super_admin(request.user):
             return Response({'detail': 'You can only review your own bookings.'}, status=status.HTTP_403_FORBIDDEN)
+        if str(getattr(booking, 'status', '')).upper() != 'COMPLETED':
+            return Response({'detail': 'You can review this service after the host marks the work completed.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not Payment.objects.filter(booking=booking, status='SUCCESS').exists():
+            return Response({'detail': 'Please complete payment before rating this service.'}, status=status.HTTP_400_BAD_REQUEST)
         resolved_tenant = getattr(booking.tenant, 'subdomain_slug', 'cleanpro') if booking.tenant else 'cleanpro'
         resolved_service = (
             getattr(booking.service, 'title', getattr(booking.service, 'name', f'Booking #{booking_id_int}'))
@@ -1373,9 +1430,12 @@ def reviews_collection(request):
     user_email = getattr(request.user, 'email', '')
     user_name = _get_user_display_name(request.user) or 'Verified Customer'
 
-    review, _ = ServiceReview.objects.update_or_create(
+    if ServiceReview.objects.filter(booking_id=booking_id_int).exists():
+        return Response({'detail': 'A review has already been submitted for this booking.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    review = ServiceReview.objects.create(
         booking_id=booking_id_int,
-        defaults={
+        **{
             'tenant_slug': resolved_tenant.lower(),
             'service_name': resolved_service,
             'customer_name': (request.data.get('customer_name') or user_name).strip(),
@@ -1428,7 +1488,7 @@ def superadmin_overview(request):
     payment_by_booking = {}
     for p in all_payments:
         b_id = getattr(p, 'booking_id', None) or (getattr(p, 'booking', None).id if getattr(p, 'booking', None) else None)
-        if b_id and b_id not in payment_by_booking:
+        if str(getattr(p, 'status', '')).upper() == 'SUCCESS' and b_id and b_id not in payment_by_booking:
             payment_by_booking[b_id] = p
 
     users_data = []
