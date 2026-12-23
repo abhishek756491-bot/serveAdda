@@ -374,7 +374,7 @@ const CustomerDashboard = () => {
       }
       setToast({
         type: 'success',
-        text: 'Booking confirmed! Once the job is completed, pay securely via Razorpay from My Bookings.',
+        text: 'Booking request sent. It will show as confirmed after the host accepts it.',
       });
       setSelectedService(null);
       setSelectedSlot(null);

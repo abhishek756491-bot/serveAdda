@@ -529,6 +529,21 @@ class TenantViewSet(viewsets.ModelViewSet):
 
 # ==================== PUBLIC REGISTRATION APIS ====================
 
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def public_agencies(request):
+    """List active agencies that currently have services customers can book."""
+    agencies = []
+    for tenant in Tenant.objects.filter(status='ACTIVE').order_by('agency_name'):
+        if Service.objects.filter(tenant=tenant, is_active=True).exists():
+            agencies.append({
+                'agency_name': tenant.agency_name,
+                'city': tenant.city,
+                'tenant_slug': tenant.subdomain_slug,
+            })
+    return Response(agencies)
+
+
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def register_customer(request):
@@ -539,10 +554,21 @@ def register_customer(request):
     password = request.data.get('password') or ''
     full_name = (request.data.get('full_name') or '').strip()
     phone = (request.data.get('phone') or '').strip()
-    tenant_slug = (request.data.get('tenant_slug') or 'cleanpro').strip().lower()
+    tenant_slug = (request.data.get('tenant_slug') or '').strip().lower()
 
     if not email or not password:
         return Response({'detail': 'Email and password are required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    tenant = TenantModel.objects.filter(
+        subdomain_slug__iexact=tenant_slug,
+        status='ACTIVE',
+        service__is_active=True,
+    ).distinct().first() if TenantModel and tenant_slug else None
+    if not tenant:
+        return Response(
+            {'detail': 'Please choose an active agency with available services.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
 
     if UserModel.objects.filter(email=email).exists():
         return Response({'detail': 'This email is already registered. Please sign in.'}, status=status.HTTP_400_BAD_REQUEST)
@@ -568,13 +594,8 @@ def register_customer(request):
         kwargs['last_name'] = ' '.join(full_name.split()[1:])
     if 'phone' in user_fields and phone:
         kwargs['phone'] = phone
-    if 'tenant' in user_fields and TenantModel:
-        tenant = (
-            TenantModel.objects.filter(subdomain_slug__iexact=tenant_slug).first()
-            or TenantModel.objects.first()
-        )
-        if tenant:
-            kwargs['tenant'] = tenant
+    if 'tenant' in user_fields:
+        kwargs['tenant'] = tenant
 
     user = UserModel(**kwargs)
     user.set_password(password)
