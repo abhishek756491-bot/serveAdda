@@ -43,10 +43,13 @@ class CategorySerializer(serializers.ModelSerializer):
         read_only_fields = ('tenant',) # Ye backend se automatically assign hoga
 
 class ServiceSerializer(serializers.ModelSerializer):
+    tenant_name = serializers.CharField(source='tenant.agency_name', read_only=True)
+    tenant_slug = serializers.CharField(source='tenant.subdomain_slug', read_only=True)
+
     class Meta:
         model = Service
         fields = '__all__'
-        read_only_fields = ('tenant',)
+        read_only_fields = ('tenant', 'tenant_name', 'tenant_slug')
     
 from .models import Category, Service, ServiceSlot
 

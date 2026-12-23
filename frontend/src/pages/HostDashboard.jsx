@@ -170,6 +170,19 @@ const HostDashboard = () => {
   }, []);
 
   useEffect(() => {
+    const refreshOrders = async () => {
+      try {
+        const response = await api.get('bookings/');
+        setBookings(response.data.results || response.data || []);
+      } catch (error) {
+        console.error('Could not refresh host bookings:', error);
+      }
+    };
+    const timer = window.setInterval(refreshOrders, 10000);
+    return () => window.clearInterval(timer);
+  }, [tenantSlug]);
+
+  useEffect(() => {
     try {
       localStorage.setItem(subStorageKey, JSON.stringify(subscription));
     } catch (_) {}

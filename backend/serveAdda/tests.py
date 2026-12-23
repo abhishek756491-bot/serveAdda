@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from rest_framework import status
 from rest_framework.test import APIClient, APITestCase
 
-from .models import Category, Service, ServiceSlot, SubscriptionPlan, Tenant
+from .models import Booking, Category, Service, ServiceSlot, SubscriptionPlan, Tenant
 
 
 User = get_user_model()
@@ -116,7 +116,12 @@ class HostCustomerFlowTests(APITestCase):
             city='Indore, MP',
             status='ACTIVE',
         )
+        other_host = User.objects.create_user(
+            email='isolated-host@example.test', full_name='Isolated Host', password='safe-test-pass',
+            role='HOST', phone='9000000005', tenant=other_tenant,
+        )
         other_client = APIClient()
+        other_client.force_authenticate(user=other_host)
         other_client.credentials(HTTP_X_TENANT_ID=other_tenant.subdomain_slug)
         response = other_client.get('/api/v1/services/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
@@ -138,3 +143,61 @@ class HostCustomerFlowTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
         self.assertEqual(response.data['tenant_slug'], default_tenant.subdomain_slug)
         self.assertEqual(User.objects.get(email='new-customer@example.test').tenant, default_tenant)
+
+    def test_customer_order_is_routed_to_the_service_tenant_not_the_customer_default(self):
+        host_tenant = Tenant.objects.create(
+            plan=self.plan,
+            agency_name='Host Service Agency',
+            subdomain_slug='hostserviceagency',
+            city='Bhopal, MP',
+            status='ACTIVE',
+        )
+        category = Category.objects.create(tenant=host_tenant, name='AC Service')
+        service = Service.objects.create(
+            tenant=host_tenant,
+            category=category,
+            title='AC Repair',
+            description='Repair and service',
+            base_price='800.00',
+            duration_mins=60,
+        )
+        slot = ServiceSlot.objects.create(
+            tenant=host_tenant,
+            slot_date=date.today() + timedelta(days=1),
+            start_time='10:00:00',
+            end_time='11:00:00',
+        )
+
+        customer_client = self.client_for(self.customer)  # carries the customer's different default tenant
+        catalog = customer_client.get('/api/v1/services/')
+        self.assertEqual(catalog.status_code, status.HTTP_200_OK)
+        self.assertEqual(catalog.data[0]['tenant_slug'], host_tenant.subdomain_slug)
+
+        order = customer_client.post('/api/v1/bookings/', {
+            'service': service.id,
+            'slot': slot.id,
+            'address': 'Test address, Bhopal',
+        }, format='json')
+        self.assertEqual(order.status_code, status.HTTP_201_CREATED, order.data)
+        self.assertEqual(order.data['tenant'], host_tenant.id)
+
+        # Simulate a booking created before service-tenant routing was fixed.
+        Booking.objects.filter(id=order.data['id']).update(tenant=self.tenant)
+
+        host = User.objects.create_user(
+            email='other-host@example.test', full_name='Other Host', password='safe-test-pass',
+            role='HOST', phone='9000000004', tenant=host_tenant,
+        )
+        host_client = APIClient()
+        host_client.force_authenticate(user=host)
+        host_client.credentials(HTTP_X_TENANT_ID=host_tenant.subdomain_slug)
+        host_orders = host_client.get('/api/v1/bookings/')
+        self.assertEqual(host_orders.status_code, status.HTTP_200_OK)
+        self.assertEqual([booking['id'] for booking in host_orders.data], [order.data['id']])
+        confirmation = host_client.patch(
+            f"/api/v1/bookings/{order.data['id']}/",
+            {'status': 'CONFIRMED'},
+            format='json',
+        )
+        self.assertEqual(confirmation.status_code, status.HTTP_200_OK, confirmation.data)
+        self.assertEqual(Booking.objects.get(id=order.data['id']).tenant, host_tenant)

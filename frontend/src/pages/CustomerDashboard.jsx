@@ -294,6 +294,10 @@ const CustomerDashboard = () => {
       .filter((sl) => {
         if (sl.is_booked === true || sl.is_available === false || sl.status === 'BOOKED') return false;
 
+        const serviceTenant = selectedService?.tenant?.id || selectedService?.tenant;
+        const slotTenant = sl.tenant?.id || sl.tenant;
+        if (serviceTenant && slotTenant && String(serviceTenant) !== String(slotTenant)) return false;
+
         const d =
           sl.slot_date ||
           sl.date ||

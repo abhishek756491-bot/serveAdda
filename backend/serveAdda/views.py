@@ -4,6 +4,7 @@ from decimal import Decimal
 from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.utils.text import slugify
 from rest_framework import generics, permissions, status, viewsets
 from rest_framework.decorators import action, api_view, permission_classes
@@ -225,6 +226,11 @@ class CategoryViewSet(viewsets.ModelViewSet):
         return [permission()]
 
     def get_queryset(self):
+        if self.action in ('list', 'retrieve') and (
+            not self.request.user.is_authenticated
+            or str(getattr(self.request.user, 'role', '')).upper() == 'CUSTOMER'
+        ):
+            return Category.objects.filter(tenant__status='ACTIVE').distinct()
         if hasattr(self.request, 'tenant') and self.request.tenant:
             return Category.objects.filter(tenant=self.request.tenant)
         return Category.objects.none()
@@ -241,6 +247,11 @@ class ServiceViewSet(viewsets.ModelViewSet):
         return [permission()]
 
     def get_queryset(self):
+        if self.action in ('list', 'retrieve') and (
+            not self.request.user.is_authenticated
+            or str(getattr(self.request.user, 'role', '')).upper() == 'CUSTOMER'
+        ):
+            return Service.objects.filter(is_active=True, tenant__status='ACTIVE').select_related('tenant', 'category')
         if hasattr(self.request, 'tenant') and self.request.tenant:
             return Service.objects.filter(tenant=self.request.tenant)
         return Service.objects.none()
@@ -254,6 +265,8 @@ class ServiceSlotViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
+        if str(getattr(self.request.user, 'role', '')).upper() == 'CUSTOMER':
+            return ServiceSlot.objects.filter(tenant__status='ACTIVE')
         if hasattr(self.request, 'tenant') and self.request.tenant:
             return ServiceSlot.objects.filter(tenant=self.request.tenant)
         return ServiceSlot.objects.none()
@@ -319,16 +332,21 @@ class BookingViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
+        if str(getattr(self.request.user, 'role', '')).upper() == 'CUSTOMER':
+            return Booking.objects.filter(customer=self.request.user).select_related('tenant', 'service', 'slot')
         if not hasattr(self.request, 'tenant') or not self.request.tenant:
             return Booking.objects.none()
 
-        qs = Booking.objects.filter(tenant=self.request.tenant)
+        qs = Booking.objects.filter(
+            Q(tenant=self.request.tenant) | Q(service__tenant=self.request.tenant)
+        ).distinct()
         if str(getattr(self.request.user, 'role', '')).upper() == 'CUSTOMER':
             return qs.filter(customer=self.request.user)
         return qs
 
     def create(self, request, *args, **kwargs):
-        if not hasattr(request, 'tenant') or not request.tenant:
+        is_customer = str(getattr(request.user, 'role', '')).upper() == 'CUSTOMER'
+        if not is_customer and (not hasattr(request, 'tenant') or not request.tenant):
             return Response({"error": "X-Tenant-ID header is required"}, status=status.HTTP_400_BAD_REQUEST)
 
         service_id = request.data.get('service')
@@ -340,20 +358,23 @@ class BookingViewSet(viewsets.ModelViewSet):
 
         try:
             with transaction.atomic():
-                slot = ServiceSlot.objects.select_for_update().get(id=slot_id, tenant=request.tenant)
+                service = Service.objects.select_related('tenant').get(
+                    id=service_id,
+                    is_active=True,
+                    **({'tenant__status': 'ACTIVE'} if is_customer else {'tenant': request.tenant}),
+                )
+                slot = ServiceSlot.objects.select_for_update().get(id=slot_id, tenant=service.tenant)
                 if slot.is_booked:
                     return Response(
                         {"error": "This slot is already booked. Please choose another slot."},
                         status=status.HTTP_409_CONFLICT
                     )
 
-                service = Service.objects.get(id=service_id, tenant=request.tenant, is_active=True)
-
                 slot.is_booked = True
                 slot.save(update_fields=['is_booked'])
 
                 booking = Booking.objects.create(
-                    tenant=request.tenant,
+                    tenant=service.tenant,
                     customer=request.user,
                     service=service,
                     slot=slot,
@@ -400,6 +421,16 @@ class BookingViewSet(viewsets.ModelViewSet):
 
     def partial_update(self, request, *args, **kwargs):
         instance = self.get_object()
+        if (
+            str(getattr(request.user, 'role', '')).upper() == 'HOST'
+            and instance.service_id
+            and instance.service.tenant_id == request.tenant.id
+            and instance.tenant_id != request.tenant.id
+        ):
+            # Repair older orders that were saved under the customer's default tenant.
+            instance.tenant = request.tenant
+            instance.save(update_fields=['tenant'])
+
         updated_fields = []
 
         new_status = request.data.get('status')
@@ -444,6 +475,8 @@ class PaymentViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
+        if str(getattr(self.request.user, 'role', '')).upper() == 'CUSTOMER':
+            return Payment.objects.filter(booking__customer=self.request.user).select_related('tenant', 'booking')
         if hasattr(self.request, 'tenant') and self.request.tenant:
             return Payment.objects.filter(tenant=self.request.tenant)
         return Payment.objects.none()
@@ -457,7 +490,12 @@ class PaymentViewSet(viewsets.ModelViewSet):
             return Response({"error": "booking is required"}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
-            booking = Booking.objects.get(id=booking_id, tenant=request.tenant)
+            booking_filters = {'id': booking_id}
+            if str(getattr(request.user, 'role', '')).upper() == 'CUSTOMER':
+                booking_filters['customer'] = request.user
+            else:
+                booking_filters['tenant'] = request.tenant
+            booking = Booking.objects.get(**booking_filters)
         except Booking.DoesNotExist:
             return Response({"error": "Invalid Booking ID"}, status=status.HTTP_404_NOT_FOUND)
 
@@ -470,7 +508,7 @@ class PaymentViewSet(viewsets.ModelViewSet):
 
         with transaction.atomic():
             payment = Payment.objects.create(
-                tenant=request.tenant,
+                tenant=booking.tenant,
                 booking=booking,
                 amount=gst_inclusive,
                 payment_method=payment_method,
@@ -489,6 +527,8 @@ class ReviewViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
+        if str(getattr(self.request.user, 'role', '')).upper() == 'CUSTOMER':
+            return Review.objects.filter(customer=self.request.user).select_related('tenant', 'booking')
         if hasattr(self.request, 'tenant') and self.request.tenant:
             return Review.objects.filter(tenant=self.request.tenant)
         return Review.objects.none()
@@ -499,7 +539,12 @@ class ReviewViewSet(viewsets.ModelViewSet):
         comment = request.data.get('comment', '')
 
         try:
-            booking = Booking.objects.get(id=booking_id, tenant=request.tenant)
+            booking_filters = {'id': booking_id}
+            if str(getattr(request.user, 'role', '')).upper() == 'CUSTOMER':
+                booking_filters['customer'] = request.user
+            else:
+                booking_filters['tenant'] = request.tenant
+            booking = Booking.objects.get(**booking_filters)
         except Booking.DoesNotExist:
             return Response({"error": "Invalid Booking ID"}, status=status.HTTP_404_NOT_FOUND)
 
@@ -511,7 +556,7 @@ class ReviewViewSet(viewsets.ModelViewSet):
 
         serializer = self.get_serializer(data={'booking': booking.id, 'rating': rating, 'comment': comment})
         serializer.is_valid(raise_exception=True)
-        serializer.save(tenant=request.tenant, customer=request.user)
+        serializer.save(tenant=booking.tenant, customer=request.user)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
 
