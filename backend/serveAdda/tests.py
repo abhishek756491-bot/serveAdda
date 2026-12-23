@@ -220,6 +220,41 @@ class HostCustomerFlowTests(APITestCase):
         self.assertEqual(response.data['tenant_slug'], default_tenant.subdomain_slug)
         self.assertEqual(User.objects.get(email='new-customer@example.test').tenant, default_tenant)
 
+    def test_customer_catalog_hides_services_without_an_active_host_owner(self):
+        tenant_without_host = Tenant.objects.create(
+            plan=self.plan,
+            agency_name='Unassigned Agency',
+            subdomain_slug='unassignedagency',
+            city='Bhopal, MP',
+            status='ACTIVE',
+        )
+        category = Category.objects.create(tenant=tenant_without_host, name='Cleaning')
+        service = Service.objects.create(
+            tenant=tenant_without_host,
+            category=category,
+            title='Unassigned cleaning',
+            description='No host owns this listing',
+            base_price='500.00',
+            duration_mins=60,
+        )
+        slot = ServiceSlot.objects.create(
+            tenant=tenant_without_host,
+            slot_date=date.today() + timedelta(days=1),
+            start_time='12:00:00',
+            end_time='13:00:00',
+        )
+        customer_client = self.client_for(self.customer)
+
+        catalog = customer_client.get('/api/v1/services/')
+        self.assertEqual(catalog.status_code, status.HTTP_200_OK)
+        self.assertNotIn(service.id, [item['id'] for item in catalog.data])
+        unavailable_order = customer_client.post('/api/v1/bookings/', {
+            'service': service.id,
+            'slot': slot.id,
+            'address': 'Test address, Bhopal',
+        }, format='json')
+        self.assertEqual(unavailable_order.status_code, status.HTTP_404_NOT_FOUND)
+
     def test_customer_order_is_routed_to_the_service_tenant_not_the_customer_default(self):
         host_tenant = Tenant.objects.create(
             plan=self.plan,
@@ -236,6 +271,10 @@ class HostCustomerFlowTests(APITestCase):
             description='Repair and service',
             base_price='800.00',
             duration_mins=60,
+        )
+        User.objects.create_user(
+            email='service-host@example.test', full_name='Service Host', password='safe-test-pass',
+            role='HOST', phone='9000000006', tenant=host_tenant,
         )
         slot = ServiceSlot.objects.create(
             tenant=host_tenant,

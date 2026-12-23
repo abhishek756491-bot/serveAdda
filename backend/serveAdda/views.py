@@ -230,7 +230,12 @@ class CategoryViewSet(viewsets.ModelViewSet):
             not self.request.user.is_authenticated
             or str(getattr(self.request.user, 'role', '')).upper() == 'CUSTOMER'
         ):
-            return Category.objects.filter(tenant__status='ACTIVE').distinct()
+            return Category.objects.filter(
+                tenant__status='ACTIVE',
+                tenant__user__role='HOST',
+                tenant__user__is_active=True,
+                service__is_active=True,
+            ).distinct()
         if hasattr(self.request, 'tenant') and self.request.tenant:
             return Category.objects.filter(tenant=self.request.tenant)
         return Category.objects.none()
@@ -251,7 +256,12 @@ class ServiceViewSet(viewsets.ModelViewSet):
             not self.request.user.is_authenticated
             or str(getattr(self.request.user, 'role', '')).upper() == 'CUSTOMER'
         ):
-            return Service.objects.filter(is_active=True, tenant__status='ACTIVE').select_related('tenant', 'category')
+            return Service.objects.filter(
+                is_active=True,
+                tenant__status='ACTIVE',
+                tenant__user__role='HOST',
+                tenant__user__is_active=True,
+            ).select_related('tenant', 'category').distinct()
         if hasattr(self.request, 'tenant') and self.request.tenant:
             return Service.objects.filter(tenant=self.request.tenant)
         return Service.objects.none()
@@ -266,7 +276,11 @@ class ServiceSlotViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         if str(getattr(self.request.user, 'role', '')).upper() == 'CUSTOMER':
-            return ServiceSlot.objects.filter(tenant__status='ACTIVE')
+            return ServiceSlot.objects.filter(
+                tenant__status='ACTIVE',
+                tenant__user__role='HOST',
+                tenant__user__is_active=True,
+            ).distinct()
         if hasattr(self.request, 'tenant') and self.request.tenant:
             return ServiceSlot.objects.filter(tenant=self.request.tenant)
         return ServiceSlot.objects.none()
@@ -361,7 +375,11 @@ class BookingViewSet(viewsets.ModelViewSet):
                 service = Service.objects.select_related('tenant').get(
                     id=service_id,
                     is_active=True,
-                    **({'tenant__status': 'ACTIVE'} if is_customer else {'tenant': request.tenant}),
+                    **({
+                        'tenant__status': 'ACTIVE',
+                        'tenant__user__role': 'HOST',
+                        'tenant__user__is_active': True,
+                    } if is_customer else {'tenant': request.tenant}),
                 )
                 slot = ServiceSlot.objects.select_for_update().get(id=slot_id, tenant=service.tenant)
                 if slot.is_booked:

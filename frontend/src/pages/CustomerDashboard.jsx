@@ -198,12 +198,26 @@ const CustomerDashboard = () => {
     }
   };
 
-  const getServicesByCategory = (catId) => {
-    return services.filter((srv) => {
-      const sCatId = typeof srv.category === 'object' ? srv.category?.id : srv.category;
-      return String(sCatId) === String(catId);
+  const uniqueCategories = useMemo(() => {
+    const groups = new Map();
+    categories.forEach((category) => {
+      const categoryKey = String(category.name || '').trim().toLocaleLowerCase();
+      if (categoryKey && !groups.has(categoryKey)) {
+        groups.set(categoryKey, { ...category, categoryKey });
+      }
     });
+    return Array.from(groups.values());
+  }, [categories]);
+
+  const getServiceCategoryName = (service) => {
+    if (service.category && typeof service.category === 'object') return service.category.name || '';
+    const category = categories.find((item) => String(item.id) === String(service.category));
+    return category?.name || '';
   };
+
+  const getServicesByCategory = (categoryKey) => services.filter(
+    (service) => getServiceCategoryName(service).trim().toLocaleLowerCase() === categoryKey
+  );
 
   const agencyOptions = useMemo(() => {
     const set = new Set();
@@ -211,14 +225,13 @@ const CustomerDashboard = () => {
       const tName = s.tenant_name || (typeof s.tenant === 'object' ? s.tenant?.name : '') || tenantSlug;
       if (tName) set.add(tName);
     });
-    if (set.size === 0) set.add('CleanPro Services');
     return Array.from(set);
   }, [services, tenantSlug]);
 
   const filteredServices = useMemo(() => {
     let list = services.filter((srv) => {
-      const catId = typeof srv.category === 'object' ? srv.category?.id : srv.category;
-      const matchCat = selectedCategory === 'ALL' || String(catId) === String(selectedCategory);
+      const categoryKey = getServiceCategoryName(srv).trim().toLocaleLowerCase();
+      const matchCat = selectedCategory === 'ALL' || categoryKey === selectedCategory;
 
       const srvLabel = srv.title || srv.name || '';
       const matchSearch =
@@ -247,10 +260,10 @@ const CustomerDashboard = () => {
       list = [...list].sort((a, b) => Number(b.base_price || b.price || 0) - Number(a.base_price || a.price || 0));
     }
     return list;
-  }, [services, selectedCategory, searchQuery, selectedTenantFilter, maxPrice, onlyTopRated, sortBy, tenantSlug]);
+  }, [services, categories, selectedCategory, searchQuery, selectedTenantFilter, maxPrice, onlyTopRated, sortBy, tenantSlug]);
 
   const handleCategoryClick = (cat) => {
-    setSelectedCategory(cat.id);
+    setSelectedCategory(cat.categoryKey);
     setActiveCatModal(cat);
   };
 
@@ -437,7 +450,7 @@ const CustomerDashboard = () => {
   const activeCategoryName =
     selectedCategory === 'ALL'
       ? null
-      : categories.find((c) => String(c.id) === String(selectedCategory))?.name;
+      : uniqueCategories.find((category) => category.categoryKey === selectedCategory)?.name;
 
   return (
     <div className="sa-app">
@@ -827,13 +840,13 @@ const CustomerDashboard = () => {
                   </div>
                 ) : (
                   <div className="row g-2 g-md-3">
-                    {categories.map((cat) => {
+                    {uniqueCategories.map((cat) => {
                       const catPhoto = cat.image || getServicePhoto(cat.name);
-                      const count = getServicesByCategory(cat.id).length;
-                      const isActive = String(selectedCategory) === String(cat.id);
+                      const count = getServicesByCategory(cat.categoryKey).length;
+                      const isActive = selectedCategory === cat.categoryKey;
 
                       return (
-                        <div className="col-4 col-sm-2" key={cat.id}>
+                        <div className="col-4 col-sm-2" key={cat.categoryKey}>
                           <div
                             onClick={() => handleCategoryClick(cat)}
                             className={`sa-cat-tile h-100 ${isActive ? 'active' : ''}`}
@@ -1038,8 +1051,8 @@ const CustomerDashboard = () => {
               ) : (
                 <div className="d-flex flex-column gap-3">
                   {filteredServices.map((srv, idx) => {
-                    const catObj = categories.find(
-                      (c) => String(c.id) === String(typeof srv.category === 'object' ? srv.category?.id : srv.category)
+                    const catObj = categories.find((category) =>
+                      category.name === getServiceCategoryName(srv)
                     );
                     const srvTitle = srv.title || srv.name || 'Home Service';
                     const srvPrice = srv.base_price || srv.price || 0;
@@ -1166,13 +1179,13 @@ const CustomerDashboard = () => {
                 </button>
                 <h4 className="fw-bold mb-0">{activeCatModal.name}</h4>
                 <small className="text-white-50">
-                  {getServicesByCategory(activeCatModal.id).length} Verified Packages in {city}
+                  {getServicesByCategory(activeCatModal.categoryKey).length} Verified Packages in {city}
                 </small>
               </div>
             </div>
 
             <div className="p-4">
-              {getServicesByCategory(activeCatModal.id).length === 0 ? (
+              {getServicesByCategory(activeCatModal.categoryKey).length === 0 ? (
                 <div className="text-center py-4 text-muted">
                   <p className="mb-3 small">
                     No services have been added to this category yet. Add services from the Host Portal.
@@ -1190,7 +1203,7 @@ const CustomerDashboard = () => {
               ) : (
                 <>
                   <div className="d-flex flex-column gap-3 mb-4">
-                    {getServicesByCategory(activeCatModal.id).map((srv) => {
+                    {getServicesByCategory(activeCatModal.categoryKey).map((srv) => {
                       const title = srv.title || srv.name || 'Service';
                       const photo = srv.image || getServicePhoto(`${activeCatModal.name} ${title}`);
                       return (
