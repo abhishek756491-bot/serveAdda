@@ -170,3 +170,41 @@ if Slot:
                     slots_created += 1
 
 print(f"DONE! Categories: {Category.objects.count()} | Services: {Service.objects.count()} | New Slots: {slots_created}")
+
+# Render's free plan has no web shell. Create or refresh the platform admin
+# during deployment only when these values are configured in the API service's
+# environment; credentials are never stored in the repository or printed.
+AdminUser = find_model('user')
+admin_email = os.environ.get('SUPERADMIN_EMAIL', '').strip().lower()
+admin_password = os.environ.get('SUPERADMIN_PASSWORD', '')
+admin_name = os.environ.get('SUPERADMIN_NAME', 'ServeAdda Administrator').strip()
+
+if admin_email and admin_password and AdminUser:
+    existing_admin = AdminUser.objects.filter(email__iexact=admin_email).first()
+    if existing_admin and not (
+        str(getattr(existing_admin, 'role', '')).upper() == 'SUPER_ADMIN'
+        or getattr(existing_admin, 'is_superuser', False)
+    ):
+        raise RuntimeError(
+            'SUPERADMIN_EMAIL is already used by a non-admin account. '
+            'Choose a different admin email in Render environment variables.'
+        )
+
+    if existing_admin:
+        existing_admin.full_name = admin_name
+        existing_admin.role = 'SUPER_ADMIN'
+        existing_admin.is_staff = True
+        existing_admin.is_superuser = True
+        existing_admin.is_active = True
+        existing_admin.set_password(admin_password)
+        existing_admin.save(update_fields=[
+            'full_name', 'role', 'is_staff', 'is_superuser', 'is_active', 'password'
+        ])
+        print(f'Configured Super Admin account: {admin_email}')
+    else:
+        AdminUser.objects.create_superuser(
+            email=admin_email,
+            full_name=admin_name,
+            password=admin_password,
+        )
+        print(f'Created Super Admin account: {admin_email}')
