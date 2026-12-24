@@ -57,26 +57,27 @@ if Tenant:
                 'status': 'ACTIVE',
             }))
 
-# Seed the demo catalog under a real active host tenant when configured.
-# The public customer catalog intentionally hides services without an active
-# HOST owner, so the fallback cleanpro tenant may not be customer-visible.
-catalog_tenant = tenant
-catalog_tenant_slug = os.environ.get('DEMO_CATALOG_TENANT_SLUG', 'clean').strip()
-if catalog_tenant_slug and Tenant:
-    host_tenant = Tenant.objects.filter(
-        subdomain_slug=catalog_tenant_slug,
-        status='ACTIVE',
-        user__role='HOST',
-        user__is_active=True,
-    ).first()
-    if host_tenant:
-        catalog_tenant = host_tenant
-        print(f'Seeding demo services for active host tenant: {catalog_tenant_slug}')
-    else:
-        print(
-            f'No active Host found for DEMO_CATALOG_TENANT_SLUG={catalog_tenant_slug}; '
-            'demo services remain under the fallback tenant.'
-        )
+# Seed sample listings only for the configured active Host tenants. Each copy
+# belongs to one Host, so bookings still route to exactly that Host.
+catalog_tenant_slugs = [
+    slug.strip()
+    for slug in os.environ.get('DEMO_CATALOG_TENANT_SLUGS', 'clean,cleanxpro').split(',')
+    if slug.strip()
+]
+catalog_tenants = []
+if Tenant:
+    for catalog_tenant_slug in catalog_tenant_slugs:
+        host_tenant = Tenant.objects.filter(
+            subdomain_slug=catalog_tenant_slug,
+            status='ACTIVE',
+            user__role='HOST',
+            user__is_active=True,
+        ).first()
+        if host_tenant:
+            catalog_tenants.append(host_tenant)
+            print(f'Seeding demo services for active Host tenant: {catalog_tenant_slug}')
+        else:
+            print(f'No active Host found for DEMO_CATALOG_TENANT_SLUGS entry: {catalog_tenant_slug}')
 
 # 2. 6 Categories + 12 Real Services
 CATALOG = {
@@ -115,80 +116,77 @@ for existing_tenant in Tenant.objects.all() if Tenant else []:
             name=category_name,
         )
 
-created_services = []
+slots_created = 0
+for catalog_tenant in catalog_tenants:
+    created_services = []
+    for cat_name, srv_list in CATALOG.items():
+        cat_fields = valid_fields(Category)
+        name_key = 'name' if 'name' in cat_fields else 'title'
+        lookup = {name_key: cat_name}
+        if 'tenant' in cat_fields:
+            lookup['tenant'] = catalog_tenant
 
-for cat_name, srv_list in CATALOG.items():
-    cat_fields = valid_fields(Category)
-    name_key = 'name' if 'name' in cat_fields else 'title'
-    lookup = {name_key: cat_name}
-    if 'tenant' in cat_fields and catalog_tenant:
-        lookup['tenant'] = catalog_tenant
-
-    defaults = build_kwargs(Category, {
-        'slug': slugify(cat_name),
-        'description': f'Verified {cat_name} experts at your doorstep',
-        'is_active': True,
-    })
-    cat_obj, _ = Category.objects.get_or_create(**lookup, defaults=defaults)
-
-    srv_fields = valid_fields(Service)
-    srv_name_key = 'name' if 'name' in srv_fields else 'title'
-
-    for title, price, duration, desc in srv_list:
-        s_lookup = {srv_name_key: title}
-        if 'tenant' in srv_fields and catalog_tenant:
-            s_lookup['tenant'] = catalog_tenant
-
-        s_defaults = build_kwargs(Service, {
-            'category': cat_obj,
-            'price': price,
-            'base_price': price,
-            'duration': duration,
-            'duration_minutes': duration,
-            'duration_mins': duration,
-            'description': desc,
-            'slug': slugify(title),
+        defaults = build_kwargs(Category, {
+            'slug': slugify(cat_name),
+            'description': f'Verified {cat_name} experts at your doorstep',
             'is_active': True,
         })
-        srv_obj, _ = Service.objects.get_or_create(**s_lookup, defaults=s_defaults)
-        created_services.append(srv_obj)
+        cat_obj, _ = Category.objects.get_or_create(**lookup, defaults=defaults)
 
-# 3. Next 5 Days Live Slots
-slots_created = 0
-if Slot:
-    sl_fields = valid_fields(Slot)
-    start_field = sl_fields.get('start_time')
-    is_dt = start_field and start_field.get_internal_type() == 'DateTimeField'
-    date_field = 'slot_date' if 'slot_date' in sl_fields else 'date'
+        srv_fields = valid_fields(Service)
+        srv_name_key = 'name' if 'name' in srv_fields else 'title'
 
-    slot_hours = [(9, 10), (11, 12), (14, 15), (16, 17)]
-    today = date.today()
+        for title, price, duration, desc in srv_list:
+            service_lookup = {srv_name_key: title, 'tenant': catalog_tenant}
+            service_defaults = build_kwargs(Service, {
+                'category': cat_obj,
+                'price': price,
+                'base_price': price,
+                'duration': duration,
+                'duration_minutes': duration,
+                'duration_mins': duration,
+                'description': desc,
+                'slug': slugify(title),
+                'is_active': True,
+            })
+            service_obj, _ = Service.objects.get_or_create(**service_lookup, defaults=service_defaults)
+            created_services.append(service_obj)
 
-    # Create general slots (or attach to each service if service FK is required)
-    service_required = 'service' in sl_fields and not sl_fields['service'].null
-    target_services = created_services if service_required else [None]
+    # Create next five days of slots for this Host's tenant.
+    if Slot:
+        slot_fields = valid_fields(Slot)
+        start_field = slot_fields.get('start_time')
+        is_dt = start_field and start_field.get_internal_type() == 'DateTimeField'
+        date_field = 'slot_date' if 'slot_date' in slot_fields else 'date'
+        slot_hours = [(9, 10), (11, 12), (14, 15), (16, 17)]
+        today = date.today()
+        service_required = 'service' in slot_fields and not slot_fields['service'].null
+        target_services = created_services if service_required else [None]
 
-    for srv_obj in target_services:
-        for d_offset in range(5):
-            d = today + timedelta(days=d_offset)
-            for sh, eh in slot_hours:
-                st_val = timezone.make_aware(datetime.combine(d, time(sh, 0))) if is_dt else time(sh, 0)
-                et_val = timezone.make_aware(datetime.combine(d, time(eh, 0))) if is_dt else time(eh, 0)
-
-                sl_lookup = build_kwargs(Slot, {
-                    'tenant': catalog_tenant,
-                    'service': srv_obj,
-                    date_field: d,
-                    'start_time': st_val,
-                })
-                sl_defaults = build_kwargs(Slot, {
-                    'end_time': et_val,
-                    'is_booked': False,
-                    'is_available': True,
-                })
-                _, created = Slot.objects.get_or_create(**sl_lookup, defaults=sl_defaults)
-                if created:
-                    slots_created += 1
+        for service_obj in target_services:
+            for day_offset in range(5):
+                slot_day = today + timedelta(days=day_offset)
+                for start_hour, end_hour in slot_hours:
+                    start_value = timezone.make_aware(
+                        datetime.combine(slot_day, time(start_hour, 0))
+                    ) if is_dt else time(start_hour, 0)
+                    end_value = timezone.make_aware(
+                        datetime.combine(slot_day, time(end_hour, 0))
+                    ) if is_dt else time(end_hour, 0)
+                    slot_lookup = build_kwargs(Slot, {
+                        'tenant': catalog_tenant,
+                        'service': service_obj,
+                        date_field: slot_day,
+                        'start_time': start_value,
+                    })
+                    slot_defaults = build_kwargs(Slot, {
+                        'end_time': end_value,
+                        'is_booked': False,
+                        'is_available': True,
+                    })
+                    _, created = Slot.objects.get_or_create(**slot_lookup, defaults=slot_defaults)
+                    if created:
+                        slots_created += 1
 
 print(f"DONE! Categories: {Category.objects.count()} | Services: {Service.objects.count()} | New Slots: {slots_created}")
 
