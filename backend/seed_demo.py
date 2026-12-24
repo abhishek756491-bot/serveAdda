@@ -57,6 +57,27 @@ if Tenant:
                 'status': 'ACTIVE',
             }))
 
+# Seed the demo catalog under a real active host tenant when configured.
+# The public customer catalog intentionally hides services without an active
+# HOST owner, so the fallback cleanpro tenant may not be customer-visible.
+catalog_tenant = tenant
+catalog_tenant_slug = os.environ.get('DEMO_CATALOG_TENANT_SLUG', 'clean').strip()
+if catalog_tenant_slug and Tenant:
+    host_tenant = Tenant.objects.filter(
+        subdomain_slug=catalog_tenant_slug,
+        status='ACTIVE',
+        user__role='HOST',
+        user__is_active=True,
+    ).first()
+    if host_tenant:
+        catalog_tenant = host_tenant
+        print(f'Seeding demo services for active host tenant: {catalog_tenant_slug}')
+    else:
+        print(
+            f'No active Host found for DEMO_CATALOG_TENANT_SLUG={catalog_tenant_slug}; '
+            'demo services remain under the fallback tenant.'
+        )
+
 # 2. 6 Categories + 12 Real Services
 CATALOG = {
     'AC & Appliance': [
@@ -87,10 +108,10 @@ CATALOG = {
 
 # Existing host tenants in a newly deployed database also need categories
 # before they can publish services from HostDashboard.
-for catalog_tenant in Tenant.objects.all() if Tenant else []:
+for existing_tenant in Tenant.objects.all() if Tenant else []:
     for category_name in CATALOG:
         Category.objects.get_or_create(
-            tenant=catalog_tenant,
+            tenant=existing_tenant,
             name=category_name,
         )
 
@@ -100,8 +121,8 @@ for cat_name, srv_list in CATALOG.items():
     cat_fields = valid_fields(Category)
     name_key = 'name' if 'name' in cat_fields else 'title'
     lookup = {name_key: cat_name}
-    if 'tenant' in cat_fields and tenant:
-        lookup['tenant'] = tenant
+    if 'tenant' in cat_fields and catalog_tenant:
+        lookup['tenant'] = catalog_tenant
 
     defaults = build_kwargs(Category, {
         'slug': slugify(cat_name),
@@ -115,8 +136,8 @@ for cat_name, srv_list in CATALOG.items():
 
     for title, price, duration, desc in srv_list:
         s_lookup = {srv_name_key: title}
-        if 'tenant' in srv_fields and tenant:
-            s_lookup['tenant'] = tenant
+        if 'tenant' in srv_fields and catalog_tenant:
+            s_lookup['tenant'] = catalog_tenant
 
         s_defaults = build_kwargs(Service, {
             'category': cat_obj,
@@ -155,7 +176,7 @@ if Slot:
                 et_val = timezone.make_aware(datetime.combine(d, time(eh, 0))) if is_dt else time(eh, 0)
 
                 sl_lookup = build_kwargs(Slot, {
-                    'tenant': tenant,
+                    'tenant': catalog_tenant,
                     'service': srv_obj,
                     date_field: d,
                     'start_time': st_val,

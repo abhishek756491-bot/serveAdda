@@ -37,6 +37,8 @@ services:
         value: "587"
       - key: EMAIL_USE_TLS
         value: "true"
+      - key: DEMO_CATALOG_TENANT_SLUG
+        value: clean
 
   - type: web
     name: serveadda-web
