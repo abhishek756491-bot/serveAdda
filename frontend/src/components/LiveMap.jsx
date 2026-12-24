@@ -28,12 +28,20 @@ const LiveMap = ({
   onLocationPick = null, // ({ lat, lng, address }) => void
 }) => {
   const mapElRef = useRef(null);
+  const onLocationPickRef = useRef(onLocationPick);
+  const initialCoordsRef = useRef({ lat: initialLat, lng: initialLng });
   const mapRef = useRef(null);
   const custMarkerRef = useRef(null);
   const techMarkerRef = useRef(null);
   const routeLineRef = useRef(null);
   const watchIdRef = useRef(null);
   const simTimerRef = useRef(null);
+
+
+  useEffect(() => {
+    onLocationPickRef.current = onLocationPick;
+    initialCoordsRef.current = { lat: initialLat, lng: initialLng };
+  }, [initialLat, initialLng, onLocationPick]);
 
   const [pickedCoords, setPickedCoords] = useState({
     lat: initialLat || DEFAULT_CENTER[0],
@@ -54,10 +62,10 @@ const LiveMap = ({
       );
       const data = await resp.json();
       const addr = data?.display_name || `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
-      if (onLocationPick) onLocationPick({ lat, lng, address: addr });
+      onLocationPickRef.current?.({ lat, lng, address: addr });
       setStatusMsg('Address updated from map pin.');
     } catch {
-      if (onLocationPick) onLocationPick({ lat, lng, address: '' });
+      onLocationPickRef.current?.({ lat, lng, address: '' });
       setStatusMsg('Pin saved (could not fetch street name).');
     } finally {
       setGeocoding(false);
@@ -68,8 +76,8 @@ const LiveMap = ({
   useEffect(() => {
     if (!mapElRef.current || mapRef.current) return;
 
-    const startLat = initialLat || DEFAULT_CENTER[0];
-    const startLng = initialLng || DEFAULT_CENTER[1];
+    const startLat = initialCoordsRef.current.lat || DEFAULT_CENTER[0];
+    const startLng = initialCoordsRef.current.lng || DEFAULT_CENTER[1];
     const map = L.map(mapElRef.current).setView([startLat, startLng], 14);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '&copy; OpenStreetMap contributors',
@@ -87,13 +95,13 @@ const LiveMap = ({
       marker.on('dragend', () => {
         const pos = marker.getLatLng();
         setPickedCoords({ lat: pos.lat, lng: pos.lng });
-        if (onLocationPick) onLocationPick({ lat: pos.lat, lng: pos.lng });
+        onLocationPickRef.current?.({ lat: pos.lat, lng: pos.lng });
       });
 
       map.on('click', (e) => {
         marker.setLatLng(e.latlng);
         setPickedCoords({ lat: e.latlng.lat, lng: e.latlng.lng });
-        if (onLocationPick) onLocationPick({ lat: e.latlng.lat, lng: e.latlng.lng });
+        onLocationPickRef.current?.({ lat: e.latlng.lat, lng: e.latlng.lng });
       });
     }
 
@@ -217,7 +225,9 @@ const LiveMap = ({
     if (bookingId) {
       try {
         await api.patch(`bookings/${bookingId}/location/`, { is_tracking_active: false });
-      } catch {}
+      } catch {
+        console.warn('Could not stop server-side live tracking.');
+      }
     }
     setStatusMsg('Live sharing stopped.');
   };
@@ -240,7 +250,9 @@ const LiveMap = ({
           });
           setLocInfo(res.data);
           renderTracking(res.data);
-        } catch {}
+        } catch {
+          setStatusMsg('GPS update could not be saved. Check the connection.');
+        }
       },
       () => setStatusMsg('GPS permission denied. Use Simulate Movement for laptop demo.'),
       { enableHighAccuracy: true, maximumAge: 3000 }
@@ -271,7 +283,9 @@ const LiveMap = ({
         });
         setLocInfo(res.data);
         renderTracking(res.data);
-      } catch {}
+      } catch {
+        setStatusMsg('Simulated location update could not be saved.');
+      }
     };
 
     await pushPoint(curLat, curLng, true);

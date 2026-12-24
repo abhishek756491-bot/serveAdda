@@ -75,6 +75,17 @@ class HostCustomerFlowTests(APITestCase):
         }, format='json')
         self.assertEqual(booking_response.status_code, status.HTTP_201_CREATED, booking_response.data)
         self.assertEqual(booking_response.data['status'], 'PENDING')
+        self.assertEqual(booking_response.data['customer_name'], 'Test Customer')
+        self.assertEqual(booking_response.data['customer_email'], 'customer@example.test')
+        self.assertEqual(booking_response.data['customer_phone'], '9000000002')
+        self.assertEqual(booking_response.data['service_name'], 'Bathroom Deep Cleaning')
+        self.assertEqual(booking_response.data['service_description'], 'Test service')
+        self.assertEqual(booking_response.data['service_category_name'], 'Home Cleaning')
+        self.assertEqual(booking_response.data['service_duration_mins'], 60)
+        self.assertEqual(booking_response.data['tenant'], self.tenant.id)
+        self.assertEqual(booking_response.data['tenant_name'], 'Flow Test Agency')
+        self.assertEqual(booking_response.data['slot_date'], (date.today() + timedelta(days=1)).isoformat())
+        self.assertEqual(booking_response.data['slot_start_time'], '10:00:00')
 
         confirm_response = host_client.patch(
             f"/api/v1/bookings/{booking_response.data['id']}/",
@@ -175,6 +186,30 @@ class HostCustomerFlowTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
         tenant = Tenant.objects.get(subdomain_slug='newtestagency')
         self.assertEqual(Category.objects.filter(tenant=tenant).count(), 6)
+
+    def test_existing_host_gets_categories_when_opening_service_form(self):
+        tenant = Tenant.objects.create(
+            plan=self.plan,
+            agency_name='Legacy Host Agency',
+            subdomain_slug='legacyhost',
+            city='Bhopal, MP',
+            status='ACTIVE',
+        )
+        host = User.objects.create_user(
+            email='legacy-host@example.test', full_name='Legacy Host', password='safe-test-pass',
+            role='HOST', phone='9000000007', tenant=tenant,
+        )
+        host_client = APIClient()
+        host_client.force_authenticate(user=host)
+        host_client.credentials(HTTP_X_TENANT_ID=tenant.subdomain_slug)
+
+        response = host_client.get('/api/v1/categories/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data), 6)
+        self.assertIn('AC & Appliance', [item['name'] for item in response.data])
+
+        repeated_response = host_client.get('/api/v1/categories/')
+        self.assertEqual(len(repeated_response.data), 6)
 
     def test_tenant_header_keeps_catalogs_isolated(self):
         Service.objects.create(
@@ -288,6 +323,19 @@ class HostCustomerFlowTests(APITestCase):
         self.assertEqual(catalog.status_code, status.HTTP_200_OK)
         self.assertEqual(catalog.data[0]['tenant_slug'], host_tenant.subdomain_slug)
 
+        city_catalog = customer_client.get('/api/v1/services/?city=Bhopal, MP')
+        self.assertEqual(city_catalog.status_code, status.HTTP_200_OK)
+        self.assertEqual([item['id'] for item in city_catalog.data], [service.id])
+        other_city_catalog = customer_client.get('/api/v1/services/?city=Delhi, Delhi')
+        self.assertEqual(other_city_catalog.status_code, status.HTTP_200_OK)
+        self.assertEqual(other_city_catalog.data, [])
+        city_categories = customer_client.get('/api/v1/categories/?city=Bhopal, MP')
+        self.assertEqual(city_categories.status_code, status.HTTP_200_OK)
+        self.assertEqual([item['id'] for item in city_categories.data], [category.id])
+        city_slots = customer_client.get('/api/v1/slots/?city=Bhopal, MP')
+        self.assertEqual(city_slots.status_code, status.HTTP_200_OK)
+        self.assertEqual([item['id'] for item in city_slots.data], [slot.id])
+
         order = customer_client.post('/api/v1/bookings/', {
             'service': service.id,
             'slot': slot.id,
@@ -309,6 +357,12 @@ class HostCustomerFlowTests(APITestCase):
         host_orders = host_client.get('/api/v1/bookings/')
         self.assertEqual(host_orders.status_code, status.HTTP_200_OK)
         self.assertEqual([booking['id'] for booking in host_orders.data], [order.data['id']])
+        self.assertEqual(host_orders.data[0]['customer_name'], 'Test Customer')
+        self.assertEqual(host_orders.data[0]['customer_phone'], '9000000002')
+        self.assertEqual(host_orders.data[0]['service_name'], 'AC Repair')
+        self.assertEqual(host_orders.data[0]['service_category_name'], 'AC Service')
+        self.assertEqual(host_orders.data[0]['tenant'], host_tenant.id)
+        self.assertEqual(host_orders.data[0]['tenant_slug'], 'hostserviceagency')
         confirmation = host_client.patch(
             f"/api/v1/bookings/{order.data['id']}/",
             {'status': 'CONFIRMED'},

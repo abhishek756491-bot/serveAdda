@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import api from '../api/axios';
 import { useAuth } from '../context/useAuth';
 
@@ -83,17 +83,12 @@ const AdminDashboard = () => {
   const [savingCat, setSavingCat] = useState(false);
 
   useEffect(() => {
-    fetchPlatformData();
-  }, []);
-
-  useEffect(() => {
     if (!toast.text) return;
     const t = setTimeout(() => setToast({ type: '', text: '' }), 4200);
     return () => clearTimeout(t);
   }, [toast]);
 
-  const fetchPlatformData = async () => {
-    setLoading(true);
+  const fetchPlatformData = useCallback(async () => {
     try {
       const res = await api.get('superadmin/overview/');
       setKpis(res.data.kpis || {});
@@ -108,7 +103,14 @@ const AdminDashboard = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void fetchPlatformData();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [fetchPlatformData]);
 
   // ==================== TENANT ACTIONS ====================
   const handleTenantAction = async (tenantId, payload, successText) => {
@@ -223,7 +225,7 @@ const AdminDashboard = () => {
       await api.delete(`superadmin/categories/${cat.id}/`);
       setToast({ type: 'success', text: `Category "${cat.name}" deleted.` });
       await fetchPlatformData();
-    } catch (err) {
+    } catch {
       setToast({ type: 'error', text: 'Cannot delete category (it may have active linked services).' });
     } finally {
       setBusyKey('');
@@ -237,7 +239,7 @@ const AdminDashboard = () => {
       await api.delete(`superadmin/reviews/${rev.id}/`);
       setToast({ type: 'success', text: `Review for #BK-${rev.booking_id} removed.` });
       await fetchPlatformData();
-    } catch (err) {
+    } catch {
       setToast({ type: 'error', text: 'Failed to remove review.' });
     } finally {
       setBusyKey('');

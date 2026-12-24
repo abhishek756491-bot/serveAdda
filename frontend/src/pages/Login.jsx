@@ -4,7 +4,7 @@ import { useAuth } from '../context/useAuth';
 
 const Login = () => {
   const navigate = useNavigate();
-  const { login } = useAuth();
+  const { login, logout } = useAuth();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -19,7 +19,18 @@ const Login = () => {
 
     try {
       const res = await login(email.trim(), password);
-      const role = res?.role || res?.user?.role || localStorage.getItem('role');
+      const role = String(res?.role || res?.user?.role || localStorage.getItem('role') || '').toUpperCase();
+      const hasPendingBooking = Boolean(
+        sessionStorage.getItem('pending_booking_service_id') ||
+        sessionStorage.getItem('pending_booking_service_title') ||
+        sessionStorage.getItem('pending_booking_service')
+      );
+
+      if (hasPendingBooking && role !== 'CUSTOMER') {
+        logout();
+        setError('This booking needs a Customer account. Please sign in with a Customer account to continue.');
+        return;
+      }
 
       if (role === 'SUPER_ADMIN') navigate('/admin');
       else if (role === 'HOST') navigate('/host');

@@ -84,10 +84,38 @@ class ServiceSlotSerializer(serializers.ModelSerializer):
         read_only_fields = ('tenant',)
 
 class BookingSerializer(serializers.ModelSerializer):
+    tenant = serializers.PrimaryKeyRelatedField(source='service.tenant', read_only=True)
+    customer_name = serializers.CharField(source='customer.full_name', read_only=True)
+    customer_email = serializers.EmailField(source='customer.email', read_only=True)
+    customer_phone = serializers.CharField(source='customer.phone', read_only=True)
+    service_name = serializers.CharField(source='service.title', read_only=True)
+    service_description = serializers.CharField(source='service.description', read_only=True, allow_null=True)
+    service_category_name = serializers.CharField(source='service.category.name', read_only=True)
+    service_base_price = serializers.DecimalField(
+        source='service.base_price', max_digits=10, decimal_places=2, read_only=True
+    )
+    service_duration_mins = serializers.IntegerField(source='service.duration_mins', read_only=True)
+    tenant_name = serializers.CharField(source='service.tenant.agency_name', read_only=True)
+    tenant_slug = serializers.CharField(source='service.tenant.subdomain_slug', read_only=True)
+    slot_date = serializers.DateField(source='slot.slot_date', read_only=True)
+    slot_start_time = serializers.TimeField(source='slot.start_time', read_only=True)
+    slot_end_time = serializers.TimeField(source='slot.end_time', read_only=True)
+
     class Meta:
         model = Booking
-        fields = '__all__'
-        read_only_fields = ('tenant', 'customer', 'status', 'total_amount')
+        fields = (
+            'id', 'tenant', 'customer', 'service', 'slot', 'status', 'total_amount', 'address',
+            'created_at', 'updated_at', 'customer_name', 'customer_email', 'customer_phone',
+            'service_name', 'service_description', 'service_category_name', 'service_base_price',
+            'service_duration_mins', 'tenant_name', 'tenant_slug', 'slot_date', 'slot_start_time',
+            'slot_end_time',
+        )
+        read_only_fields = (
+            'tenant', 'customer', 'status', 'total_amount', 'customer_name', 'customer_email',
+            'customer_phone', 'service_name', 'service_description', 'service_category_name',
+            'service_base_price', 'service_duration_mins', 'tenant_name', 'tenant_slug',
+            'slot_date', 'slot_start_time', 'slot_end_time',
+        )
     
 class PaymentSerializer(serializers.ModelSerializer):
     class Meta:

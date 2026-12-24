@@ -34,6 +34,14 @@ def _find_model(exact_name, fallback_contains=None, exclude=None):
     return None
 
 
+def _filter_by_requested_city(queryset, request):
+    requested_city = str(request.query_params.get('city') or '').strip()
+    city_name = requested_city.split(',', 1)[0].strip()
+    if not city_name:
+        return queryset
+    return queryset.filter(tenant__city__icontains=city_name)
+
+
 def _is_super_admin(user):
     if not user or not user.is_authenticated:
         return False
@@ -218,6 +226,16 @@ class CustomLoginView(TokenObtainPairView):
 
 # ==================== TENANT-ISOLATED VIEWSETS ====================
 
+DEFAULT_HOST_CATEGORIES = (
+    'AC & Appliance',
+    'Home Cleaning',
+    'Electricians',
+    'Plumbers',
+    'Carpentry',
+    'Pest Control',
+)
+
+
 class CategoryViewSet(viewsets.ModelViewSet):
     serializer_class = CategorySerializer
 
@@ -230,13 +248,22 @@ class CategoryViewSet(viewsets.ModelViewSet):
             not self.request.user.is_authenticated
             or str(getattr(self.request.user, 'role', '')).upper() == 'CUSTOMER'
         ):
-            return Category.objects.filter(
+            queryset = Category.objects.filter(
                 tenant__status='ACTIVE',
                 tenant__user__role='HOST',
                 tenant__user__is_active=True,
                 service__is_active=True,
             ).distinct()
+            return _filter_by_requested_city(queryset, self.request).distinct()
         if hasattr(self.request, 'tenant') and self.request.tenant:
+            if (
+                self.action == 'list'
+                and str(getattr(self.request.user, 'role', '')).upper() == 'HOST'
+                and getattr(self.request.user, 'tenant_id', None) == self.request.tenant.id
+            ):
+                # Repair agencies created before host registration seeded categories.
+                for category_name in DEFAULT_HOST_CATEGORIES:
+                    Category.objects.get_or_create(tenant=self.request.tenant, name=category_name)
             return Category.objects.filter(tenant=self.request.tenant)
         return Category.objects.none()
 
@@ -256,12 +283,13 @@ class ServiceViewSet(viewsets.ModelViewSet):
             not self.request.user.is_authenticated
             or str(getattr(self.request.user, 'role', '')).upper() == 'CUSTOMER'
         ):
-            return Service.objects.filter(
+            queryset = Service.objects.filter(
                 is_active=True,
                 tenant__status='ACTIVE',
                 tenant__user__role='HOST',
                 tenant__user__is_active=True,
             ).select_related('tenant', 'category').distinct()
+            return _filter_by_requested_city(queryset, self.request).distinct()
         if hasattr(self.request, 'tenant') and self.request.tenant:
             return Service.objects.filter(tenant=self.request.tenant)
         return Service.objects.none()
@@ -276,11 +304,12 @@ class ServiceSlotViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         if str(getattr(self.request.user, 'role', '')).upper() == 'CUSTOMER':
-            return ServiceSlot.objects.filter(
+            queryset = ServiceSlot.objects.filter(
                 tenant__status='ACTIVE',
                 tenant__user__role='HOST',
                 tenant__user__is_active=True,
             ).distinct()
+            return _filter_by_requested_city(queryset, self.request).distinct()
         if hasattr(self.request, 'tenant') and self.request.tenant:
             return ServiceSlot.objects.filter(tenant=self.request.tenant)
         return ServiceSlot.objects.none()
@@ -347,13 +376,15 @@ class BookingViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         if str(getattr(self.request.user, 'role', '')).upper() == 'CUSTOMER':
-            return Booking.objects.filter(customer=self.request.user).select_related('tenant', 'service', 'slot')
+            return Booking.objects.filter(customer=self.request.user).select_related(
+                'tenant', 'customer', 'service', 'service__category', 'slot'
+            )
         if not hasattr(self.request, 'tenant') or not self.request.tenant:
             return Booking.objects.none()
 
         qs = Booking.objects.filter(
             Q(tenant=self.request.tenant) | Q(service__tenant=self.request.tenant)
-        ).distinct()
+        ).select_related('tenant', 'customer', 'service', 'service__category', 'slot').distinct()
         if str(getattr(self.request.user, 'role', '')).upper() == 'CUSTOMER':
             return qs.filter(customer=self.request.user)
         return qs

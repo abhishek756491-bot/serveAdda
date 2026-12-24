@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import LiveMap from '../components/LiveMap';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/axios';
@@ -104,10 +104,7 @@ const CustomerDashboard = () => {
 
   const [toast, setToast] = useState({ type: '', text: '' });
   const tenantSlug = localStorage.getItem('tenant_slug') || 'cleanpro';
-
-  useEffect(() => {
-    fetchAllData();
-  }, []);
+  const fetchRequestSequence = useRef(0);
 
   useEffect(() => {
     if (!toast.text) return;
@@ -115,47 +112,75 @@ const CustomerDashboard = () => {
     return () => clearTimeout(t);
   }, [toast]);
 
-  // Auto-open service checkout if redirected from Home page
-  useEffect(() => {
-    const pendingTitle = sessionStorage.getItem('pending_booking_service');
-    if (pendingTitle && services.length > 0) {
-      sessionStorage.removeItem('pending_booking_service');
-      const matched = services.find((s) =>
-        (s.title || s.name || '').toLowerCase().includes(pendingTitle.toLowerCase().slice(0, 12))
-      );
-      if (matched) {
-        openCheckout(matched);
-      } else {
-        setSearchQuery(pendingTitle.split(' ')[0]);
-      }
-    }
-  }, [services]);
-
-  const fetchAllData = async () => {
+  const fetchAllData = useCallback(async () => {
+    const requestId = ++fetchRequestSequence.current;
     setLoading(true);
+    let serviceCatalogFailed = false;
     try {
       const [catRes, srvRes, slotRes, bookRes, payRes, revRes] = await Promise.all([
-        api.get('categories/').catch(() => {
-          setToast({ type: 'error', text: 'Could not load service categories. Check the API connection.' });
+        api.get('categories/', { params: { city } }).catch(() => {
+          if (requestId === fetchRequestSequence.current) {
+            setToast({ type: 'error', text: 'Could not load service categories. Check the API connection.' });
+          }
           return { data: [] };
         }),
-        api.get('services/').catch(() => {
-          setToast({ type: 'error', text: 'Could not load services. Check the API connection.' });
+        api.get('services/', { params: { city } }).catch(() => {
+          serviceCatalogFailed = true;
+          if (requestId === fetchRequestSequence.current) {
+            setToast({ type: 'error', text: 'Could not load services. Check the API connection.' });
+          }
           return { data: [] };
         }),
-        api.get('slots/').catch(() => ({ data: [] })),
+        api.get('slots/', { params: { city } }).catch(() => ({ data: [] })),
         api.get('bookings/').catch((err) => {
           const message = err.response?.status === 401
             ? 'Your sign-in expired. Please log in again to view bookings.'
             : 'Bookings could not be loaded. The service catalog is still available.';
-          setToast({ type: 'error', text: message });
+          if (requestId === fetchRequestSequence.current) setToast({ type: 'error', text: message });
           return { data: [] };
         }),
         api.get('payments/').catch(() => ({ data: [] })),
         api.get('reviews/').catch(() => ({ data: [] })),
       ]);
-      setCategories(catRes.data.results || catRes.data || []);
-      setServices(srvRes.data.results || srvRes.data || []);
+      if (requestId !== fetchRequestSequence.current) return;
+
+      const categoryList = catRes.data?.results || catRes.data || [];
+      const serviceResponseList = srvRes.data?.results || srvRes.data || [];
+      const serviceList = Array.isArray(serviceResponseList) ? serviceResponseList : [];
+      setCategories(Array.isArray(categoryList) ? categoryList : []);
+      setServices(serviceList);
+
+      const pendingServiceId = sessionStorage.getItem('pending_booking_service_id');
+      const pendingServiceTitle =
+        sessionStorage.getItem('pending_booking_service_title') ||
+        sessionStorage.getItem('pending_booking_service');
+      if ((pendingServiceId || pendingServiceTitle) && !serviceCatalogFailed) {
+        const matched = pendingServiceId
+          ? serviceList.find((service) => String(service.id) === pendingServiceId)
+          : serviceList.find((service) =>
+              String(service.title || service.name || '').trim().toLowerCase() ===
+              pendingServiceTitle.trim().toLowerCase()
+            );
+
+        if (matched) {
+          sessionStorage.removeItem('pending_booking_service_id');
+          sessionStorage.removeItem('pending_booking_service_title');
+          sessionStorage.removeItem('pending_booking_service');
+          setSelectedService(matched);
+          setSelectedSlot(null);
+          setSelectedDate('');
+          setView('checkout');
+        } else {
+          sessionStorage.removeItem('pending_booking_service_id');
+          sessionStorage.removeItem('pending_booking_service_title');
+          sessionStorage.removeItem('pending_booking_service');
+          setToast({
+            type: 'error',
+            text: 'That service is no longer available. Please choose a current service from the catalogue.',
+          });
+        }
+      }
+
       setSlots(slotRes.data.results || slotRes.data || []);
       setBookings(bookRes.data.results || bookRes.data || []);
       setReviews(revRes.data.results || revRes.data || []);
@@ -163,14 +188,26 @@ const CustomerDashboard = () => {
       setPayments(payList);
     } catch (err) {
       console.error('Catalog load error:', err);
-      setToast({
-        type: 'error',
-        text: 'Could not load the service catalog. Check that the API is running and try again.',
-      });
+      if (requestId === fetchRequestSequence.current) {
+        setToast({
+          type: 'error',
+          text: 'Could not load the service catalog. Check that the API is running and try again.',
+        });
+      }
     } finally {
-      setLoading(false);
+      if (requestId === fetchRequestSequence.current) setLoading(false);
     }
-  };
+  }, [city]);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) void fetchAllData();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchAllData]);
 
   const handleSubmitReview = async (e) => {
     e.preventDefault();
@@ -209,11 +246,11 @@ const CustomerDashboard = () => {
     return Array.from(groups.values());
   }, [categories]);
 
-  const getServiceCategoryName = (service) => {
+  const getServiceCategoryName = useCallback((service) => {
     if (service.category && typeof service.category === 'object') return service.category.name || '';
     const category = categories.find((item) => String(item.id) === String(service.category));
     return category?.name || '';
-  };
+  }, [categories]);
 
   const getServicesByCategory = (categoryKey) => services.filter(
     (service) => getServiceCategoryName(service).trim().toLocaleLowerCase() === categoryKey
@@ -260,7 +297,7 @@ const CustomerDashboard = () => {
       list = [...list].sort((a, b) => Number(b.base_price || b.price || 0) - Number(a.base_price || a.price || 0));
     }
     return list;
-  }, [services, categories, selectedCategory, searchQuery, selectedTenantFilter, maxPrice, onlyTopRated, sortBy, tenantSlug]);
+  }, [services, getServiceCategoryName, selectedCategory, searchQuery, selectedTenantFilter, maxPrice, onlyTopRated, sortBy, tenantSlug]);
 
   const handleCategoryClick = (cat) => {
     setSelectedCategory(cat.categoryKey);
@@ -328,6 +365,8 @@ const CustomerDashboard = () => {
 
   const dateKeys = Object.keys(slotsByDate);
 
+  const effectiveSelectedDate = selectedDate || (view === 'checkout' ? dateKeys[0] || '' : '');
+
   const openCheckout = (srv) => {
     setActiveCatModal(null);
     setDetailService(null);
@@ -337,12 +376,6 @@ const CustomerDashboard = () => {
     setView('checkout');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
-
-  useEffect(() => {
-    if (view === 'checkout' && dateKeys.length > 0 && !selectedDate) {
-      setSelectedDate(dateKeys[0]);
-    }
-  }, [view, dateKeys, selectedDate]);
 
   const basePrice = Number(selectedService?.base_price || selectedService?.price || 0);
   const gstAmount = +(basePrice * 0.18).toFixed(2);
@@ -1353,7 +1386,7 @@ const CustomerDashboard = () => {
                   <div className="d-flex flex-wrap gap-2">
                     {dateKeys.map((d) => {
                       const fmt = formatDatePill(d);
-                      const isActive = selectedDate === d;
+                      const isActive = effectiveSelectedDate === d;
                       return (
                         <div
                           key={d}
@@ -1378,11 +1411,14 @@ const CustomerDashboard = () => {
                     2. Select Time Slot (Live Lock Status)
                   </span>
                   <div className="d-flex flex-wrap gap-2">
-                    {(slotsByDate[selectedDate] || []).map((sl) => (
+                    {(slotsByDate[effectiveSelectedDate] || []).map((sl) => (
                       <button
                         key={sl.id}
                         type="button"
-                        onClick={() => setSelectedSlot(sl)}
+                        onClick={() => {
+                          setSelectedDate(sl.slot_date || sl.date || effectiveSelectedDate);
+                          setSelectedSlot(sl);
+                        }}
                         className={`sa-slot-btn ${selectedSlot?.id === sl.id ? 'active' : ''}`}
                       >
                         ⏰ {formatTime(sl.start_time)}
@@ -1468,7 +1504,7 @@ const CustomerDashboard = () => {
                 <div className="p-3 rounded-3 mb-3 small" style={{ background: '#F8FAFC' }}>
                   <div className="d-flex justify-content-between mb-1">
                     <span className="text-muted">Date</span>
-                    <span className="fw-semibold">{selectedDate || 'Not selected'}</span>
+                    <span className="fw-semibold">{effectiveSelectedDate || 'Not selected'}</span>
                   </div>
                   <div className="d-flex justify-content-between">
                     <span className="text-muted">Time Slot</span>

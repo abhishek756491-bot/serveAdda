@@ -1,9 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import LiveMap from '../components/LiveMap';
 import api from '../api/axios';
 import { useAuth } from '../context/useAuth';
-
-const RAZORPAY_KEY_ID = import.meta.env.VITE_RAZORPAY_KEY_ID || '';
 
 const SAAS_PLANS = [
   {
@@ -114,7 +112,9 @@ const HostDashboard = () => {
     try {
       const saved = localStorage.getItem(subStorageKey);
       if (saved) return JSON.parse(saved);
-    } catch (_) {}
+    } catch {
+      // Ignore malformed local subscription data and use the free trial defaults.
+    }
     return {
       planId: 'FREE',
       status: 'TRIAL',
@@ -166,10 +166,6 @@ const HostDashboard = () => {
   const effectiveSubStatus = isExpired ? 'EXPIRED' : subscription.status;
 
   useEffect(() => {
-    fetchHostData();
-  }, []);
-
-  useEffect(() => {
     const refreshOrders = async () => {
       try {
         const [bookingsResponse, reviewsResponse, paymentsResponse] = await Promise.all([
@@ -191,7 +187,9 @@ const HostDashboard = () => {
   useEffect(() => {
     try {
       localStorage.setItem(subStorageKey, JSON.stringify(subscription));
-    } catch (_) {}
+    } catch {
+      // The server remains the source of truth if local storage is unavailable.
+    }
   }, [subscription, subStorageKey]);
 
   useEffect(() => {
@@ -200,8 +198,7 @@ const HostDashboard = () => {
     return () => clearTimeout(t);
   }, [toast]);
 
-  const fetchHostData = async () => {
-    setLoading(true);
+  const fetchHostData = useCallback(async () => {
     try {
       const [bRes, sRes, cRes, slRes, pRes, rRes, subRes] = await Promise.all([
         api.get('bookings/'),
@@ -237,8 +234,8 @@ const HostDashboard = () => {
         });
       }
 
-      if (!srvCategory && cList.length > 0) setSrvCategory(String(cList[0].id));
-      if (!slotServiceId && sList.length > 0) setSlotServiceId(String(sList[0].id));
+      if (cList.length > 0) setSrvCategory((current) => current || String(cList[0].id));
+      if (sList.length > 0) setSlotServiceId((current) => current || String(sList[0].id));
     } catch (err) {
       console.error('Host fetch error:', err);
       setToast({
@@ -248,10 +245,17 @@ const HostDashboard = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [tenantSlug]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void fetchHostData();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [fetchHostData]);
 
   // Safe Pricing & Payment Resolver
-  const getBookingPricing = (b) => {
+  const getBookingPricing = useCallback((b) => {
     const srvId = typeof b.service === 'object' ? b.service?.id : b.service || b.service_id;
     const srvObj = services.find((s) => String(s.id) === String(srvId));
     const payObj = payments.find(
@@ -259,7 +263,6 @@ const HostDashboard = () => {
         && p.status === 'SUCCESS'
     );
 
-    const rawStatus = (b.status || 'PENDING').toUpperCase();
     const isPaid = Boolean(payObj);
 
     const baseAmount = pickPositiveNumber(
@@ -286,7 +289,7 @@ const HostDashboard = () => {
       gstAmount,
       totalWithGst: +totalWithGst.toFixed(2),
     };
-  };
+  }, [payments, services]);
 
   // KPI & Earnings Calculations
   const kpis = useMemo(() => {
@@ -324,7 +327,7 @@ const HostDashboard = () => {
       pendingRevenue: +pendingRevenue.toFixed(2),
       activeCatalog: services.length,
     };
-  }, [bookings, services, payments]);
+  }, [bookings, getBookingPricing, services.length]);
 
   // Subscription Upgrade / Switch Flow
  const handleSelectPlan = async (plan) => {
@@ -480,7 +483,9 @@ const HostDashboard = () => {
           setToast({ type: 'success', text: `Booking #BK-${bookingId} started (IN-PROGRESS).` });
           await fetchHostData();
           return;
-        } catch (_) {}
+        } catch {
+          // Keep the original API error below if the legacy status alias also fails.
+        }
       }
       setToast({
         type: 'error',
@@ -560,7 +565,7 @@ const HostDashboard = () => {
       await api.delete(`services/${id}/`);
       setToast({ type: 'success', text: 'Service removed from catalog.' });
       await fetchHostData();
-    } catch (err) {
+    } catch {
       setToast({ type: 'error', text: 'Failed to delete service.' });
     }
   };
@@ -778,7 +783,7 @@ const HostDashboard = () => {
           : `Slot ${sl.dateKey} (${sl.startHHMM}) is now available again.`,
       });
       await fetchHostData();
-    } catch (err) {
+    } catch {
       setToast({ type: 'error', text: 'Failed to update slot availability.' });
     } finally {
       setBusySlotId(null);
@@ -792,7 +797,7 @@ const HostDashboard = () => {
       await api.delete(`slots/${sl.id}/`);
       setToast({ type: 'success', text: `Slot ${sl.dateKey} (${sl.startHHMM}) deleted.` });
       await fetchHostData();
-    } catch (err) {
+    } catch {
       setToast({ type: 'error', text: 'Failed to delete slot.' });
     } finally {
       setBusySlotId(null);
@@ -813,7 +818,7 @@ const HostDashboard = () => {
       });
       setSelectedSlotDate('UPCOMING');
       await fetchHostData();
-    } catch (_) {
+    } catch {
       setToast({ type: 'error', text: 'Could not clear expired slots.' });
     } finally {
       setClearingExpired(false);
@@ -1324,19 +1329,38 @@ const HostDashboard = () => {
                                 <div className="fw-semibold small">
                                   {b.customer_name || b.customer_email || `Customer #${b.customer || b.user || '1'}`}
                                 </div>
-                                <small className="text-muted">{b.address || 'Saved Customer Address'}</small>
+                                {b.customer_phone && (
+                                  <small className="d-block">
+                                    <a href={`tel:${b.customer_phone}`} className="text-decoration-none">{b.customer_phone}</a>
+                                  </small>
+                                )}
+                                {b.customer_email && (
+                                  <small className="d-block text-muted">{b.customer_email}</small>
+                                )}
+                                <small className="d-block text-secondary mt-1">{b.address || 'Address not provided'}</small>
                               </td>
                               <td>
                                 <div className="fw-semibold small">
                                   {b.service_name || srvObj?.title || srvObj?.name || `Service #${b.service}`}
                                 </div>
+                                {(b.service_category_name || b.service_duration_mins) && (
+                                  <small className="d-block text-muted">
+                                    {b.service_category_name || 'Service'}
+                                    {b.service_duration_mins ? ` • ${b.service_duration_mins} mins` : ''}
+                                  </small>
+                                )}
+                                {b.service_description && (
+                                  <small className="d-block text-muted mt-1" style={{ maxWidth: 260 }}>
+                                    {b.service_description}
+                                  </small>
+                                )}
                                 <small className="text-success fw-semibold">
                                   ₹{totalWithGst.toLocaleString('en-IN')}
                                 </small>
                               </td>
                               <td className="small text-secondary">
-                                <div>{slotObj?.slot_date || slotObj?.date || b.date || 'Scheduled'}</div>
-                                <div>{formatTime(slotObj?.start_time) || 'Locked Slot'}</div>
+                                <div>{b.slot_date || slotObj?.slot_date || slotObj?.date || b.date || 'Scheduled'}</div>
+                                <div>{formatTime(b.slot_start_time || slotObj?.start_time) || 'Locked Slot'}</div>
                               </td>
                               <td>
                                 <span

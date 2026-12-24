@@ -58,129 +58,6 @@ const REAL_CATEGORIES = [
   { key: 'pest', name: 'Pest Control', subtitle: 'Cockroach, Termite', image: PHOTO_MAP.pest },
 ];
 
-const DEFAULT_SERVICES = [
-  {
-    id: 'demo-1',
-    title: 'Split AC Master Foam-Jet Servicing',
-    categoryKey: 'ac',
-    categoryName: 'AC & Appliance',
-    price: 599,
-    duration: 60,
-    rating: '4.9',
-    reviews: '2.4k',
-    tag: 'Best Seller',
-    agency: 'CoolCare AC Masters',
-    image: PHOTO_MAP.ac,
-    description: 'Indoor unit deep foam-jet wash, outdoor condenser cleaning, drain tray flush, and cooling gas pressure check.',
-    includes: ['2x deeper dust removal with foam-jet', 'Zero water mess jacket protection', '30-day serveAdda cooling warranty'],
-  },
-  {
-    id: 'demo-2',
-    title: 'Full Home Deep Bathroom & Kitchen Cleaning',
-    categoryKey: 'clean',
-    categoryName: 'Home Cleaning',
-    price: 1499,
-    duration: 120,
-    rating: '4.9',
-    reviews: '3.1k',
-    tag: 'Top Rated',
-    agency: 'CleanPro Services',
-    image: PHOTO_MAP.bathroom,
-    description: 'Hard-water stain removal, tile scrubbing, chimney exterior degreasing, and complete sanitization.',
-    includes: ['Commercial scrubbing machine and eco-safe solutions', 'Trained 2-member cleaning crew', 'Pay via Razorpay after inspection'],
-  },
-  {
-    id: 'demo-3',
-    title: 'Complete Switchboard & MCB Wiring Inspection',
-    categoryKey: 'electr',
-    categoryName: 'Electricians',
-    price: 299,
-    duration: 45,
-    rating: '4.8',
-    reviews: '1.6k',
-    tag: 'Express 45m',
-    agency: 'Urban Electricians',
-    image: PHOTO_MAP.electrician,
-    description: 'Short-circuit fault finding, MCB trip repair, switchboard replacement, and full home load balancing.',
-    includes: ['Certified and background-verified electrician', 'Transparent spare-part rate card', '30-day workmanship warranty'],
-  },
-  {
-    id: 'demo-4',
-    title: 'Tap, Mixer & Overhead Water Tank Cleaning',
-    categoryKey: 'plumb',
-    categoryName: 'Plumbers',
-    price: 449,
-    duration: 60,
-    rating: '4.8',
-    reviews: '1.2k',
-    tag: 'Popular',
-    agency: 'FlowFix Plumbers',
-    image: PHOTO_MAP.plumber,
-    description: 'Leaking tap and mixer repair, washbasin blockage removal, or mechanized overhead tank sanitization.',
-    includes: ['Zero-leakage pressure testing', 'High-pressure sludge extraction', 'Clean post-work area handover'],
-  },
-  {
-    id: 'demo-5',
-    title: 'Sofa & Carpet Dry Vacuum Shampooing',
-    categoryKey: 'clean',
-    categoryName: 'Home Cleaning',
-    price: 699,
-    duration: 60,
-    rating: '4.9',
-    reviews: '1.9k',
-    tag: 'Trending',
-    agency: 'CleanPro Services',
-    image: PHOTO_MAP.sofa,
-    description: 'Deep dust-mite vacuum extraction and fabric-safe foam wash for 5-seater sofas and carpets.',
-    includes: ['Quick-dry fabric-friendly shampoo', 'Removes tough stains and odour', 'Safe for kids and pets'],
-  },
-  {
-    id: 'demo-6',
-    title: 'Salon at Home — Grooming & Glow Package',
-    categoryKey: 'salon',
-    categoryName: 'Salon & Grooming',
-    price: 899,
-    duration: 75,
-    rating: '4.9',
-    reviews: '4.2k',
-    tag: 'At-Home Luxury',
-    agency: 'Aura Beauty Studio',
-    image: PHOTO_MAP.salon,
-    description: 'Haircut, cleanup, detan, and relaxing head massage at home using sealed branded single-use kits.',
-    includes: ['100% sealed branded products', 'Sanitized tools and disposable towels', 'Experienced salon stylists'],
-  },
-  {
-    id: 'demo-7',
-    title: 'Door Lock, Hinge & Modular Drawer Repair',
-    categoryKey: 'carpen',
-    categoryName: 'Carpentry',
-    price: 349,
-    duration: 45,
-    rating: '4.7',
-    reviews: '980',
-    tag: 'Quick Fix',
-    agency: 'WoodCraft Pros',
-    image: PHOTO_MAP.carpentry,
-    description: 'Wooden door alignment, smart lock fitting, drawer channel replacement, and wardrobe hinge repair.',
-    includes: ['Precision power tools', 'All major lock and channel brands covered', 'No hidden visit charges'],
-  },
-  {
-    id: 'demo-8',
-    title: 'Odorless Kitchen Cockroach & Pest Control',
-    categoryKey: 'pest',
-    categoryName: 'Pest Control',
-    price: 799,
-    duration: 60,
-    rating: '4.8',
-    reviews: '1.4k',
-    tag: '90-Day Shield',
-    agency: 'SafeShield Pest Care',
-    image: PHOTO_MAP.pest,
-    description: 'Odorless gel baiting and herbal barrier spray for complete pest protection without emptying kitchen cabinets.',
-    includes: ['Government-approved safe chemicals', 'No strong smell and zero kitchen mess', 'Free follow-up within warranty'],
-  },
-];
-
 const Home = () => {
   const navigate = useNavigate();
   const { user, logout } = useAuth();
@@ -192,6 +69,8 @@ const Home = () => {
   const [searchFocused, setSearchFocused] = useState(false);
   const [activeFilter, setActiveFilter] = useState('ALL');
   const [liveServices, setLiveServices] = useState([]);
+  const [catalogResolvedCity, setCatalogResolvedCity] = useState('');
+  const [catalogError, setCatalogError] = useState(false);
 
   // Modals
   const [selectedCategoryModal, setSelectedCategoryModal] = useState(null);
@@ -205,53 +84,75 @@ const Home = () => {
   );
 
   useEffect(() => {
-    api
-      .get('services/')
-      .then((res) => {
-        const list = res.data?.results || res.data || [];
-        if (Array.isArray(list) && list.length > 0) {
-          const normalized = list.map((s) => {
-            const title = s.title || s.name || 'Home Service';
-            const catName = typeof s.category === 'object' ? s.category?.name : '';
-            return {
-              id: s.id,
-              title,
-              categoryKey: getCategoryKey(`${catName} ${title}`),
-              categoryName: catName || 'Verified Service',
-              price: Number(s.base_price || s.price || 499),
-              duration: s.duration_minutes || s.duration || 60,
-              rating: s.rating || '4.8',
-              reviews: 'Verified',
-              tag: 'Live Agency',
-              agency: s.tenant_name || 'CleanPro Services',
-              image: s.image || getServicePhoto(`${catName} ${title}`),
-              description:
-                s.description ||
-                'Verified local agency technician, standard tools, and 30-day service warranty at your doorstep.',
-              includes: [
-                'Background-verified agency technician',
-                'Upfront standard pricing with zero hidden fees',
-                'Pay via Razorpay only after job completion',
-              ],
-              raw: s,
-            };
-          });
-          setLiveServices(normalized);
-        }
+    let cancelled = false;
+    const config = { params: { city } };
+
+    Promise.all([
+      api.get('services/', config),
+      api.get('categories/', config).catch(() => ({ data: [] })),
+    ])
+      .then(([serviceResponse, categoryResponse]) => {
+        if (cancelled) return;
+
+        const list = serviceResponse.data?.results || serviceResponse.data || [];
+        const categoryList = categoryResponse.data?.results || categoryResponse.data || [];
+        const categoryNames = new Map(
+          (Array.isArray(categoryList) ? categoryList : []).map((category) => [
+            String(category.id),
+            category.name,
+          ])
+        );
+        const normalized = (Array.isArray(list) ? list : []).map((service) => {
+          const title = service.title || service.name || 'Home Service';
+          const categoryName =
+            (typeof service.category === 'object' ? service.category?.name : '') ||
+            categoryNames.get(String(service.category)) ||
+            '';
+          const categoryKey = getCategoryKey(`${categoryName} ${title}`);
+          const resolvedCategoryName =
+            categoryName || REAL_CATEGORIES.find((category) => category.key === categoryKey)?.name || 'Verified Service';
+          const reviewCount = Number(service.review_count || 0);
+
+          return {
+            id: service.id,
+            title,
+            categoryKey,
+            categoryName: resolvedCategoryName,
+            price: Number(service.base_price ?? service.price ?? 499),
+            duration: service.duration_minutes || service.duration || 60,
+            rating: service.rating == null ? null : Number(service.rating).toFixed(1),
+            reviews: reviewCount,
+            tag: 'Live Agency',
+            agency: service.tenant_name || 'Verified host',
+            image: service.image || getServicePhoto(`${resolvedCategoryName} ${title}`),
+            description:
+              service.description || 'View this service and choose an available time slot from the host schedule.',
+            includes: Array.isArray(service.includes) ? service.includes : [],
+            raw: service,
+          };
+        });
+
+        setLiveServices(normalized);
+        setCatalogError(false);
       })
       .catch(() => {
-        // Public visitors view curated real-world services seamlessly
+        if (cancelled) return;
+        setLiveServices([]);
+        setCatalogError(true);
+      })
+      .finally(() => {
+        if (!cancelled) setCatalogResolvedCity(city);
       });
-  }, []);
 
-  const catalogServices = useMemo(() => {
-    if (liveServices.length >= 6) return liveServices;
-    const liveTitles = new Set(liveServices.map((s) => s.title.toLowerCase()));
-    return [
-      ...liveServices,
-      ...DEFAULT_SERVICES.filter((d) => !liveTitles.has(d.title.toLowerCase())),
-    ];
-  }, [liveServices]);
+    return () => {
+      cancelled = true;
+    };
+  }, [city]);
+
+  const catalogLoading = catalogResolvedCity !== city;
+
+  // Only backend listings are bookable; never fill the catalog with demo services.
+  const catalogServices = liveServices;
 
   // Live dropdown matches (ignores category chip filter so navbar search always finds everything)
   const searchDropdownMatches = useMemo(() => {
@@ -301,10 +202,13 @@ const Home = () => {
     setSelectedServiceModal(null);
     setSearchFocused(false);
 
-    sessionStorage.setItem('pending_booking_service', srv.title);
+    const serviceId = srv.raw?.id ?? srv.id;
+    sessionStorage.setItem('pending_booking_service_id', String(serviceId));
+    sessionStorage.setItem('pending_booking_service_title', srv.title);
+    sessionStorage.removeItem('pending_booking_service');
 
     if (user && userRole === 'CUSTOMER') {
-      navigate('/customer', { state: { preselectService: srv } });
+      navigate('/customer');
     } else {
       setAuthPromptService(srv);
     }
@@ -320,6 +224,13 @@ const Home = () => {
     if (logout) logout();
     setAuthPromptService(null);
     navigate('/register');
+  };
+
+  const dismissBookingPrompt = () => {
+    sessionStorage.removeItem('pending_booking_service_id');
+    sessionStorage.removeItem('pending_booking_service_title');
+    sessionStorage.removeItem('pending_booking_service');
+    setAuthPromptService(null);
   };
 
   const handleSearchSubmit = (e) => {
@@ -769,7 +680,7 @@ const Home = () => {
                       <button key={srv.id} type="button" className="rw-search-item w-100 border-0 bg-white text-start" onClick={() => { setSearchFocused(false); setSelectedServiceModal(srv); }}>
                         <span className="d-flex align-items-center gap-3">
                           <img src={srv.image} alt="" className="rounded-3" style={{ width: 46, height: 46, objectFit: 'cover', flexShrink: 0 }} />
-                          <span><span className="d-block fw-bold small lh-sm">{srv.title}</span><small className="text-muted">{srv.categoryName} • ★ {srv.rating}</small></span>
+                          <span><span className="d-block fw-bold small lh-sm">{srv.title}</span><small className="text-muted">{srv.categoryName}{srv.rating ? ` • ★ ${srv.rating}` : ' • New service'}</small></span>
                         </span>
                         <span className="text-end flex-shrink-0"><span className="d-block fw-bold small text-success">₹{srv.price}</span><small className="text-muted">View →</small></span>
                       </button>
@@ -954,16 +865,35 @@ const Home = () => {
           </div>
         </div>
 
-        {filteredServices.length === 0 ? (
+        {catalogLoading ? (
+          <div className="bg-white rounded-4 border p-5 text-center text-muted">
+            <span className="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true" />
+            Loading live services…
+          </div>
+        ) : filteredServices.length === 0 ? (
           <div className="bg-white rounded-4 border p-5 text-center">
-            <h5 className="fw-bold mb-2">No matching services found</h5>
-            <p className="text-muted small mb-3">Clear your search query or view all available services.</p>
-            <button
-              onClick={() => { setSearch(''); setActiveFilter('ALL'); }}
-              className="rw-btn-grad btn-sm"
-            >
-              Show All Services
-            </button>
+            <h5 className="fw-bold mb-2">
+              {catalogError
+                ? 'Services are temporarily unavailable'
+                : catalogServices.length === 0
+                  ? 'No host services are published yet'
+                  : 'No matching services found'}
+            </h5>
+            <p className="text-muted small mb-0">
+              {catalogError
+                ? 'Please refresh the page in a moment.'
+                : catalogServices.length === 0
+                  ? 'Local hosts will appear here after they publish services.'
+                  : 'Clear your search query or view all available services.'}
+            </p>
+            {catalogServices.length > 0 && (
+              <button
+                onClick={() => { setSearch(''); setActiveFilter('ALL'); }}
+                className="rw-btn-grad btn-sm mt-3"
+              >
+                Show All Services
+              </button>
+            )}
           </div>
         ) : (
           <div className="row g-4">
@@ -982,7 +912,7 @@ const Home = () => {
                       className="badge position-absolute bottom-0 end-0 m-3 rounded-pill"
                       style={{ background: 'rgba(15, 23, 42, 0.82)', fontSize: 11.5 }}
                     >
-                      ★ {srv.rating} ({srv.reviews})
+                      {srv.rating ? `★ ${srv.rating}${srv.reviews ? ` (${srv.reviews})` : ''}` : 'Verified host'}
                     </span>
                   </div>
 
@@ -1124,7 +1054,7 @@ const Home = () => {
                       <div>
                         <div className="fw-bold small mb-1">{srv.title}</div>
                         <div className="small text-muted mb-1">
-                          ★ {srv.rating} • ⏱ {srv.duration} mins
+                          {srv.rating ? `★ ${srv.rating} • ` : ''}⏱ {srv.duration} mins
                         </div>
                         <div className="fw-bold text-primary">₹{srv.price}</div>
                       </div>
@@ -1159,7 +1089,7 @@ const Home = () => {
                 ✕
               </button>
               <span className="badge bg-dark position-absolute bottom-0 start-0 m-3 px-3 py-2 rounded-pill">
-                ★ {selectedServiceModal.rating} • {selectedServiceModal.agency}
+                {selectedServiceModal.rating ? `★ ${selectedServiceModal.rating} • ` : ''}{selectedServiceModal.agency}
               </span>
             </div>
 
@@ -1172,12 +1102,14 @@ const Home = () => {
               </div>
               <p className="text-muted small mb-3">{selectedServiceModal.description}</p>
 
-              <div className="p-3 rounded-4 mb-4 small" style={{ background: '#F8FAFC' }}>
-                <div className="fw-bold mb-2">What&apos;s included in this package:</div>
-                {(selectedServiceModal.includes || []).map((inc) => (
-                  <div key={inc} className="mb-1 text-secondary">✓ {inc}</div>
-                ))}
-              </div>
+              {(selectedServiceModal.includes || []).length > 0 && (
+                <div className="p-3 rounded-4 mb-4 small" style={{ background: '#F8FAFC' }}>
+                  <div className="fw-bold mb-2">What&apos;s included in this package:</div>
+                  {selectedServiceModal.includes.map((inc) => (
+                    <div key={inc} className="mb-1 text-secondary">✓ {inc}</div>
+                  ))}
+                </div>
+              )}
 
               <div className="d-flex flex-wrap justify-content-between align-items-center gap-3 pt-3 border-top">
                 <div>
@@ -1198,13 +1130,13 @@ const Home = () => {
 
       {/* ==================== MODAL 3: CUSTOMER AUTH / ROLE-SWITCH GATE ==================== */}
       {authPromptService && (
-        <div className="rw-backdrop" onClick={() => setAuthPromptService(null)}>
+        <div className="rw-backdrop" onClick={dismissBookingPrompt}>
           <div className="rw-modal p-4" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
             <div className="d-flex justify-content-between align-items-center mb-3">
               <span className="badge rounded-pill px-3 py-1" style={{ background: '#E6F6F3', color: '#0F766E' }}>
                 {isNonCustomerLoggedIn ? 'CUSTOMER ACCOUNT REQUIRED' : 'BOOKING STEP 1'}
               </span>
-              <button className="btn-close" onClick={() => setAuthPromptService(null)} />
+              <button className="btn-close" onClick={dismissBookingPrompt} />
             </div>
 
             <div className="p-3 rounded-4 border d-flex align-items-center gap-3 mb-4" style={{ background: '#F8FAFC' }}>
@@ -1245,7 +1177,7 @@ const Home = () => {
                   </button>
                   <button
                     onClick={() => {
-                      setAuthPromptService(null);
+                      dismissBookingPrompt();
                       navigate(getDashboardPath());
                     }}
                     className="btn btn-link btn-sm text-decoration-none text-muted mt-1"
@@ -1278,7 +1210,10 @@ const Home = () => {
 
                 <div className="text-center mt-3 pt-3 border-top">
                   <button
-                    onClick={() => navigate('/register?tab=host')}
+                    onClick={() => {
+                      dismissBookingPrompt();
+                      navigate('/register?tab=host');
+                    }}
                     className="btn btn-link btn-sm text-decoration-none text-muted"
                   >
                     Run a service agency? <strong className="text-primary">Register as Host →</strong>
